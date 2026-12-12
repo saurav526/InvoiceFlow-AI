@@ -1,6 +1,8 @@
 """Invoice upload, listing, detail, human review, edit, and retry endpoints."""
 
+from io import BytesIO
 from pathlib import Path
+import zipfile
 
 from fastapi import (
     APIRouter,
@@ -49,37 +51,42 @@ async def upload_invoice(
     """Upload a PDF/PNG/JPG invoice and enqueue it for agentic processing."""
     check_org_quota(db, current_user.organization_id)
     mime_type = (file.content_type or "").lower()
-    if mime_type not in ALLOWED_MIME_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported file type. Upload PDF, PNG, or JPG.",
-        )
-
     data = await file.read()
     valid_file, file_msg = validate_uploaded_file(data, mime_type)
     if not valid_file:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=file_msg)
 
+    return _ingest_single_file(
+        db=db,
+        background_tasks=background_tasks,
+        org_id=current_user.organization_id,
+        data=data,
+        filename=file.filename or "invoice.pdf",
+        mime_type=mime_type,
+    )
+
+
+def _ingest_single_file(
+    db: Session,
+    background_tasks: BackgroundTasks,
+    org_id: int,
+    data: bytes,
+    filename: str,
+    mime_type: str,
+) -> Invoice:
     file_hash = compute_sha256(data)
     existing = (
         db.query(Invoice)
-        .filter(
-            Invoice.file_hash == file_hash,
-            Invoice.organization_id == current_user.organization_id,
-        )
+        .filter(Invoice.file_hash == file_hash, Invoice.organization_id == org_id)
         .first()
     )
     if existing is not None:
         return existing
 
-    file_path, _ = save_uploaded_file(
-        data=data,
-        original_filename=file.filename or "invoice.pdf",
-        mime_type=mime_type,
-    )
+    file_path, _ = save_uploaded_file(data=data, original_filename=filename, mime_type=mime_type)
     invoice = Invoice(
-        organization_id=current_user.organization_id,
-        original_filename=file.filename or "invoice.pdf",
+        organization_id=org_id,
+        original_filename=filename,
         file_path=file_path,
         file_hash=file_hash,
         mime_type=mime_type,
@@ -88,11 +95,58 @@ async def upload_invoice(
     db.add(invoice)
     db.commit()
     db.refresh(invoice)
-    record_usage_event(db, current_user.organization_id, invoice_id=invoice.id)
+    record_usage_event(db, org_id, invoice_id=invoice.id)
 
     queue = FastAPIBackgroundQueue(background_tasks)
     queue.enqueue(process_invoice_pipeline, invoice.id)
     return invoice
+
+
+@router.post("/upload-zip", response_model=list[InvoiceSummary], status_code=status.HTTP_202_ACCEPTED)
+async def upload_invoice_zip(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> list[Invoice]:
+    """Bulk upload a ZIP archive containing PDF/PNG/JPG invoices."""
+    raw_zip = await file.read()
+    if not raw_zip or not zipfile.is_zipfile(BytesIO(raw_zip)):
+        raise HTTPException(status_code=400, detail="Invalid ZIP archive")
+
+    ext_mime = {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+    }
+    created: list[Invoice] = []
+    with zipfile.ZipFile(BytesIO(raw_zip)) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            ext = Path(info.filename).suffix.lower()
+            mime = ext_mime.get(ext)
+            if not mime:
+                continue
+            check_org_quota(db, current_user.organization_id)
+            item_bytes = zf.read(info.filename)
+            ok, _ = validate_uploaded_file(item_bytes, mime)
+            if not ok:
+                continue
+            created.append(
+                _ingest_single_file(
+                    db=db,
+                    background_tasks=background_tasks,
+                    org_id=current_user.organization_id,
+                    data=item_bytes,
+                    filename=Path(info.filename).name,
+                    mime_type=mime,
+                )
+            )
+    if not created:
+        raise HTTPException(status_code=400, detail="No valid PDF/PNG/JPG invoices found in ZIP")
+    return created
 
 
 @router.get("", response_model=list[InvoiceSummary])
@@ -277,12 +331,17 @@ def edit_invoice(
                 invoice_id=invoice.id,
                 vendor_id=invoice.vendor_id,
                 vendor_gstin=invoice.vendor_gstin,
-                field_name=key,
+                field_name=key.removesuffix("_paise"),
                 original_value=str(old_val) if old_val is not None else None,
                 corrected_value=str(val),
             )
         setattr(invoice, key, val)
-        extracted[key] = val
+        if key.endswith("_paise") and val is not None:
+            extracted[key.removesuffix("_paise")] = float(val) / 100.0
+        else:
+            extracted[key] = val
+    if invoice.total_paise is not None:
+        invoice.inr_total_paise = invoice.total_paise
     invoice.extracted_data = extracted
     db.commit()
 

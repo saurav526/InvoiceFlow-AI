@@ -14,7 +14,8 @@ class SettingsRead(BaseModel):
     confidence_threshold: float
     anomaly_threshold: float
     auto_approve_enabled: bool
-    max_auto_approve_amount: float
+    max_auto_approve_paise: int
+    po_tolerance_pct: float
     updated_at: datetime
 
 
@@ -24,4 +25,5 @@ class SettingsUpdate(BaseModel):
     confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     anomaly_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     auto_approve_enabled: bool | None = None
-    max_auto_approve_amount: float | None = Field(default=None, ge=0.0)
+    max_auto_approve_paise: int | None = Field(default=None, ge=0)
+    po_tolerance_pct: float | None = Field(default=None, ge=0.0, le=50.0)

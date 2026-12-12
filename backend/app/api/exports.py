@@ -21,7 +21,7 @@ class ExportStatusItem(BaseModel):
     invoice_id: int
     invoice_number: str | None
     vendor_name: str | None
-    total: float | None
+    total_paise: int | None
     export_status: str | None
     export_path: str | None
 
@@ -43,7 +43,7 @@ def list_exports(
             invoice_id=r.id,
             invoice_number=r.invoice_number,
             vendor_name=r.vendor_name,
-            total=r.total,
+            total_paise=r.total_paise,
             export_status=r.export_status,
             export_path=r.export_path,
         )
