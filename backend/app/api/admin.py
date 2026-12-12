@@ -53,7 +53,7 @@ class AdminUserCreate(BaseModel):
 @router.get("/organizations", response_model=list[OrgRead])
 def list_organizations(
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN)),
+    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> list[Organization]:
     """List all organizations."""
     return db.query(Organization).order_by(Organization.id.asc()).all()
@@ -63,7 +63,7 @@ def list_organizations(
 def create_organization(
     payload: OrgCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN)),
+    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> Organization:
     """Create a new tenant organization."""
     if db.query(Organization).filter(Organization.slug == payload.slug).first():
@@ -83,7 +83,7 @@ def create_organization(
 @router.get("/users", response_model=list[UserRead])
 def list_org_users(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> list[User]:
     """List users belonging to the admin's organization."""
     return (
@@ -98,7 +98,7 @@ def list_org_users(
 def create_org_user(
     payload: AdminUserCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> User:
     """Create a new user in the specified or current organization."""
     if db.query(User).filter(User.email == payload.email).first():
@@ -119,7 +119,7 @@ def create_org_user(
 @router.get("/activity")
 def list_user_activity(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> list[dict[str, object]]:
     """Return recent authentication and operational activity logs for the organization."""
     rows = (
