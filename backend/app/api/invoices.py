@@ -1,0 +1,258 @@
+"""Invoice upload, listing, detail, human review, edit, and retry endpoints."""
+
+from pathlib import Path
+
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, joinedload
+
+from app.agents.export import export_invoice_record
+from app.agents.graph import process_invoice_pipeline
+from app.agents.validation import run_validation_node
+from app.api.deps import get_current_user, require_roles
+from app.database import get_db
+from app.models.invoice import Invoice, InvoiceStatus
+from app.models.user import User, UserRole
+from app.schemas.invoice import (
+    DecisionActionRequest,
+    InvoiceDetail,
+    InvoiceEditRequest,
+    InvoiceSummary,
+)
+from app.services.audit import record_audit_log
+from app.services.queue import FastAPIBackgroundQueue
+from app.services.storage import ALLOWED_MIME_TYPES, compute_sha256, save_uploaded_file
+
+router = APIRouter(prefix="/invoices", tags=["invoices"])
+
+
+@router.post("/upload", response_model=InvoiceSummary, status_code=status.HTTP_202_ACCEPTED)
+async def upload_invoice(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> Invoice:
+    """Upload a PDF/PNG/JPG invoice and enqueue it for agentic processing."""
+    mime_type = (file.content_type or "").lower()
+    if mime_type not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported file type. Upload PDF, PNG, or JPG.",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file uploaded")
+
+    file_hash = compute_sha256(data)
+    existing = db.query(Invoice).filter(Invoice.file_hash == file_hash).first()
+    if existing is not None:
+        return existing
+
+    file_path, _ = save_uploaded_file(
+        data=data,
+        original_filename=file.filename or "invoice.pdf",
+        mime_type=mime_type,
+    )
+    invoice = Invoice(
+        original_filename=file.filename or "invoice.pdf",
+        file_path=file_path,
+        file_hash=file_hash,
+        mime_type=mime_type,
+        status=InvoiceStatus.RECEIVED.value,
+    )
+    db.add(invoice)
+    db.commit()
+    db.refresh(invoice)
+
+    queue = FastAPIBackgroundQueue(background_tasks)
+    queue.enqueue(process_invoice_pipeline, invoice.id)
+    return invoice
+
+
+@router.get("", response_model=list[InvoiceSummary])
+def list_invoices(
+    status_filter: str | None = Query(default=None, alias="status"),
+    vendor_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> list[Invoice]:
+    """List invoices with optional status, vendor, and text search filters."""
+    query = db.query(Invoice)
+    if status_filter:
+        query = query.filter(Invoice.status == status_filter)
+    if vendor_id is not None:
+        query = query.filter(Invoice.vendor_id == vendor_id)
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                Invoice.vendor_name.ilike(term),
+                Invoice.invoice_number.ilike(term),
+                Invoice.vendor_gstin.ilike(term),
+                Invoice.original_filename.ilike(term),
+            )
+        )
+    return query.order_by(Invoice.created_at.desc()).all()
+
+
+@router.get("/{invoice_id}", response_model=InvoiceDetail)
+def get_invoice_detail(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> Invoice:
+    """Return full invoice details including extracted fields, validations, and agent trace."""
+    invoice = (
+        db.query(Invoice)
+        .options(joinedload(Invoice.line_items), joinedload(Invoice.audit_logs))
+        .filter(Invoice.id == invoice_id)
+        .first()
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    return invoice
+
+
+@router.get("/{invoice_id}/file")
+def get_invoice_file(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Stream the original uploaded invoice document."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+    path = Path(invoice.file_path)
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice file missing")
+    return FileResponse(
+        path=str(path),
+        media_type=invoice.mime_type,
+        filename=invoice.original_filename,
+    )
+
+
+@router.post("/{invoice_id}/approve", response_model=InvoiceDetail)
+def approve_invoice(
+    invoice_id: int,
+    payload: DecisionActionRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> Invoice:
+    """Approve an invoice in review and trigger export to the accounting connector."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    invoice.status = InvoiceStatus.APPROVED.value
+    invoice.reviewed_by = current_user.email
+    reasons = list(invoice.decision_reasons or [])
+    comment = payload.comment if payload and payload.comment else "Approved by human reviewer"
+    reasons.append(f"Human approval ({current_user.email}): {comment}")
+    invoice.decision_reasons = reasons
+    db.commit()
+
+    record_audit_log(
+        db=db,
+        invoice_id=invoice.id,
+        node_name="human_review",
+        inputs={"reviewer": current_user.email, "action": "approve"},
+        outputs={"comment": comment},
+        latency_ms=0.0,
+    )
+    export_invoice_record(db=db, invoice=invoice)
+    db.refresh(invoice)
+    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+
+
+@router.post("/{invoice_id}/reject", response_model=InvoiceDetail)
+def reject_invoice(
+    invoice_id: int,
+    payload: DecisionActionRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> Invoice:
+    """Reject an invoice and record reviewer rationale."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    invoice.status = InvoiceStatus.REJECTED.value
+    invoice.reviewed_by = current_user.email
+    comment = payload.comment if payload and payload.comment else "Rejected by human reviewer"
+    reasons = list(invoice.decision_reasons or [])
+    reasons.append(f"Human rejection ({current_user.email}): {comment}")
+    invoice.decision_reasons = reasons
+    db.commit()
+
+    record_audit_log(
+        db=db,
+        invoice_id=invoice.id,
+        node_name="human_review",
+        inputs={"reviewer": current_user.email, "action": "reject"},
+        outputs={"comment": comment},
+        latency_ms=0.0,
+    )
+    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+
+
+@router.patch("/{invoice_id}", response_model=InvoiceDetail)
+def edit_invoice(
+    invoice_id: int,
+    payload: InvoiceEditRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> Invoice:
+    """Apply human corrections to extracted invoice fields and re-run validation."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    extracted = dict(invoice.extracted_data or {})
+    for key, val in updates.items():
+        setattr(invoice, key, val)
+        extracted[key] = val
+    invoice.extracted_data = extracted
+    db.commit()
+
+    if "line_items" in extracted:
+        run_validation_node({"invoice_id": invoice.id, "extracted_data": extracted}, db=db)
+
+    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+
+
+@router.post("/{invoice_id}/retry", response_model=InvoiceSummary, status_code=status.HTTP_202_ACCEPTED)
+def retry_invoice(
+    invoice_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+) -> Invoice:
+    """Retry processing for a failed or stalled invoice."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    invoice.status = InvoiceStatus.RECEIVED.value
+    invoice.error_message = None
+    db.commit()
+    db.refresh(invoice)
+
+    queue = FastAPIBackgroundQueue(background_tasks)
+    queue.enqueue(process_invoice_pipeline, invoice.id)
+    return invoice

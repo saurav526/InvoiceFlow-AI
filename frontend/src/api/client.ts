@@ -1,0 +1,129 @@
+import type {
+  DashboardAnalytics,
+  InvoiceDetail,
+  InvoiceSummary,
+  SystemSettings,
+  User,
+} from "../types";
+
+const API_BASE = import.meta.env.VITE_API_BASE || "/api";
+
+export function getToken(): string | null {
+  return localStorage.getItem("invoiceflow_token");
+}
+
+export function setToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem("invoiceflow_token", token);
+  } else {
+    localStorage.removeItem("invoiceflow_token");
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(init.headers);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!resp.ok) {
+    const errBody = await resp.json().catch(() => ({ detail: resp.statusText }));
+    throw new Error(errBody.detail || `Request failed (${resp.status})`);
+  }
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+  return resp.json() as Promise<T>;
+}
+
+export const api = {
+  login: (email: string, password: string) =>
+    request<{ access_token: string; token_type: string }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  me: () => request<User>("/auth/me"),
+
+  getDashboard: () => request<DashboardAnalytics>("/analytics/dashboard"),
+
+  listInvoices: (params?: { status?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.search) qs.set("search", params.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<InvoiceSummary[]>(`/invoices${suffix}`);
+  },
+
+  getInvoice: (id: number) => request<InvoiceDetail>(`/invoices/${id}`),
+
+  uploadInvoice: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<InvoiceSummary>("/invoices/upload", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  approveInvoice: (id: number, comment?: string) =>
+    request<InvoiceDetail>(`/invoices/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ comment }),
+    }),
+
+  rejectInvoice: (id: number, comment?: string) =>
+    request<InvoiceDetail>(`/invoices/${id}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ comment }),
+    }),
+
+  editInvoice: (id: number, updates: Record<string, unknown>) =>
+    request<InvoiceDetail>(`/invoices/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+
+  retryInvoice: (id: number) =>
+    request<InvoiceSummary>(`/invoices/${id}/retry`, {
+      method: "POST",
+    }),
+
+  fetchInvoiceFileBlobUrl: async (id: number): Promise<string> => {
+    const token = getToken();
+    const resp = await fetch(`${API_BASE}/invoices/${id}/file`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) throw new Error("Failed to load invoice document");
+    const blob = await resp.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  downloadExportXml: async (id: number, filename = `tally_${id}.xml`): Promise<void> => {
+    const token = getToken();
+    const resp = await fetch(`${API_BASE}/exports/${id}/download`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) throw new Error("Failed to download Tally XML");
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  getSettings: () => request<SystemSettings>("/settings"),
+
+  updateSettings: (updates: Partial<SystemSettings>) =>
+    request<SystemSettings>("/settings", {
+      method: "PATCH",
+      body: JSON.stringify(updates),
+    }),
+};
