@@ -6,7 +6,14 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  signup: (payload: {
+    email: string;
+    password: string;
+    full_name: string;
+    organization_name: string;
+  }) => Promise<void>;
+  googleLogin: (idToken: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -35,13 +42,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(profile);
   };
 
-  const logout = () => {
-    setToken(null);
-    setUser(null);
+  const signup = async (payload: {
+    email: string;
+    password: string;
+    full_name: string;
+    organization_name: string;
+  }) => {
+    const res = await api.signup(payload);
+    setToken(res.access_token);
+    const profile = await api.me();
+    setUser(profile);
+  };
+
+  const googleLogin = async (idToken: string) => {
+    const res = await api.googleLogin(idToken);
+    setToken(res.access_token);
+    const profile = await api.me();
+    setUser(profile);
+  };
+
+  const logout = async () => {
+    try {
+      if (getToken()) {
+        await api.logout();
+      }
+    } catch {
+      // Clear local session even if backend logout fails
+    } finally {
+      setToken(null);
+      setUser(null);
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, signup, googleLogin, logout }}>
       {children}
     </AuthContext.Provider>
   );
