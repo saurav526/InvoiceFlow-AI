@@ -31,6 +31,7 @@ from app.schemas.invoice import (
 )
 from app.security.file_guard import validate_uploaded_file
 from app.services.audit import record_audit_log
+from app.services.billing import check_org_quota, record_usage_event
 from app.services.queue import FastAPIBackgroundQueue
 from app.services.storage import ALLOWED_MIME_TYPES, compute_sha256, save_uploaded_file
 from app.services.vendor_memory import record_vendor_correction
@@ -43,9 +44,10 @@ async def upload_invoice(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Upload a PDF/PNG/JPG invoice and enqueue it for agentic processing."""
+    check_org_quota(db, current_user.organization_id)
     mime_type = (file.content_type or "").lower()
     if mime_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(
@@ -59,7 +61,14 @@ async def upload_invoice(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=file_msg)
 
     file_hash = compute_sha256(data)
-    existing = db.query(Invoice).filter(Invoice.file_hash == file_hash).first()
+    existing = (
+        db.query(Invoice)
+        .filter(
+            Invoice.file_hash == file_hash,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if existing is not None:
         return existing
 
@@ -69,6 +78,7 @@ async def upload_invoice(
         mime_type=mime_type,
     )
     invoice = Invoice(
+        organization_id=current_user.organization_id,
         original_filename=file.filename or "invoice.pdf",
         file_path=file_path,
         file_hash=file_hash,
@@ -78,6 +88,7 @@ async def upload_invoice(
     db.add(invoice)
     db.commit()
     db.refresh(invoice)
+    record_usage_event(db, current_user.organization_id, invoice_id=invoice.id)
 
     queue = FastAPIBackgroundQueue(background_tasks)
     queue.enqueue(process_invoice_pipeline, invoice.id)
@@ -90,10 +101,10 @@ def list_invoices(
     vendor_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[Invoice]:
     """List invoices with optional status, vendor, and text search filters."""
-    query = db.query(Invoice)
+    query = db.query(Invoice).filter(Invoice.organization_id == current_user.organization_id)
     if status_filter:
         query = query.filter(Invoice.status == status_filter)
     if vendor_id is not None:
@@ -115,13 +126,16 @@ def list_invoices(
 def get_invoice_detail(
     invoice_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> Invoice:
     """Return full invoice details including extracted fields, validations, and agent trace."""
     invoice = (
         db.query(Invoice)
         .options(joinedload(Invoice.line_items), joinedload(Invoice.audit_logs))
-        .filter(Invoice.id == invoice_id)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
         .first()
     )
     if invoice is None:
@@ -133,10 +147,17 @@ def get_invoice_detail(
 def get_invoice_file(
     invoice_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Stream the original uploaded invoice document."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
     path = Path(invoice.file_path)
@@ -157,7 +178,14 @@ def approve_invoice(
     current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Approve an invoice in review and trigger export to the accounting connector."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
@@ -179,7 +207,7 @@ def approve_invoice(
     )
     export_invoice_record(db=db, invoice=invoice)
     db.refresh(invoice)
-    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+    return get_invoice_detail(invoice_id=invoice.id, db=db, current_user=current_user)
 
 
 @router.post("/{invoice_id}/reject", response_model=InvoiceDetail)
@@ -190,7 +218,14 @@ def reject_invoice(
     current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Reject an invoice and record reviewer rationale."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
@@ -210,7 +245,7 @@ def reject_invoice(
         outputs={"comment": comment},
         latency_ms=0.0,
     )
-    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+    return get_invoice_detail(invoice_id=invoice.id, db=db, current_user=current_user)
 
 
 @router.patch("/{invoice_id}", response_model=InvoiceDetail)
@@ -221,7 +256,14 @@ def edit_invoice(
     current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Apply human corrections to extracted invoice fields and re-run validation."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 
@@ -247,7 +289,7 @@ def edit_invoice(
     if "line_items" in extracted:
         run_validation_node({"invoice_id": invoice.id, "extracted_data": extracted}, db=db)
 
-    return get_invoice_detail(invoice_id=invoice.id, db=db, _user=current_user)
+    return get_invoice_detail(invoice_id=invoice.id, db=db, current_user=current_user)
 
 
 @router.post("/{invoice_id}/retry", response_model=InvoiceSummary, status_code=status.HTTP_202_ACCEPTED)
@@ -255,10 +297,17 @@ def retry_invoice(
     invoice_id: int,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Retry processing for a failed or stalled invoice."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
 

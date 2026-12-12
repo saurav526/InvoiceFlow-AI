@@ -20,10 +20,14 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 @router.get("/dashboard", response_model=DashboardAnalytics)
 def get_dashboard_analytics(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> DashboardAnalytics:
     """Compute operational KPIs and vendor spend breakdown."""
-    invoices = db.query(Invoice).all()
+    invoices = (
+        db.query(Invoice)
+        .filter(Invoice.organization_id == current_user.organization_id)
+        .all()
+    )
     total_invoices = len(invoices)
 
     processed_statuses = {
@@ -95,7 +99,7 @@ def get_dashboard_analytics(
 @router.get("/cash-flow")
 def get_cash_flow_forecast(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Return 8-week payables forecast, crunch risk flags, and payment suggestions."""
-    return build_cash_flow_forecast(db=db)
+    return build_cash_flow_forecast(db=db, organization_id=current_user.organization_id)

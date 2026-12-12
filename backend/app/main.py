@@ -8,8 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from app.api import (
+    admin,
     analytics,
     auth,
+    billing,
     channels,
     exports,
     invoices,
@@ -56,6 +58,8 @@ app.include_router(vendors.router, prefix=app_settings.api_prefix)
 app.include_router(purchase_orders.router, prefix=app_settings.api_prefix)
 app.include_router(channels.router, prefix=app_settings.api_prefix)
 app.include_router(settings_api.router, prefix=app_settings.api_prefix)
+app.include_router(billing.router, prefix=app_settings.api_prefix)
+app.include_router(admin.router, prefix=app_settings.api_prefix)
 app.include_router(analytics.router, prefix=app_settings.api_prefix)
 app.include_router(exports.router, prefix=app_settings.api_prefix)
 

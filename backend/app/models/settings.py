@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Integer
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -14,6 +14,9 @@ class SystemSettings(Base):
     __tablename__ = "system_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id"), default=1, nullable=False, index=True
+    )
     confidence_threshold: Mapped[float] = mapped_column(Float, default=0.85, nullable=False)
     anomaly_threshold: Mapped[float] = mapped_column(Float, default=0.65, nullable=False)
     auto_approve_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

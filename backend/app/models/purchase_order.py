@@ -14,6 +14,9 @@ class PurchaseOrder(Base):
     __tablename__ = "purchase_orders"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id"), default=1, nullable=False, index=True
+    )
     po_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), nullable=False, index=True)
     expected_amount: Mapped[float] = mapped_column(Float, nullable=False)

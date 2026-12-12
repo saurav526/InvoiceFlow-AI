@@ -16,27 +16,40 @@ router = APIRouter(prefix="/vendors", tags=["vendors"])
 @router.get("", response_model=list[VendorRead])
 def list_vendors(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[Vendor]:
     """List all registered vendors."""
-    return db.query(Vendor).order_by(Vendor.name.asc()).all()
+    return (
+        db.query(Vendor)
+        .filter(Vendor.organization_id == current_user.organization_id)
+        .order_by(Vendor.name.asc())
+        .all()
+    )
 
 
 @router.post("", response_model=VendorRead, status_code=status.HTTP_201_CREATED)
 def create_vendor(
     payload: VendorCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Vendor:
     """Create a new vendor with pgvector embedding."""
     gstin = payload.gstin.strip().upper()
-    existing = db.query(Vendor).filter(Vendor.gstin == gstin).first()
+    existing = (
+        db.query(Vendor)
+        .filter(
+            Vendor.gstin == gstin,
+            Vendor.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Vendor with GSTIN {gstin} already exists",
         )
     vendor = Vendor(
+        organization_id=current_user.organization_id,
         name=payload.name.strip(),
         gstin=gstin,
         email=payload.email,
