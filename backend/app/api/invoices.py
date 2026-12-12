@@ -1,5 +1,7 @@
 """Invoice upload, listing, detail, human review, edit, and retry endpoints."""
 
+import json
+import re
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -23,6 +25,7 @@ from app.agents.export import export_invoice_record
 from app.agents.graph import process_invoice_pipeline
 from app.agents.validation import run_validation_node
 from app.api.deps import get_current_user, require_roles
+from app.core.currency import format_inr
 from app.database import get_db
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.user import User, UserRole
@@ -36,6 +39,7 @@ from app.security.file_guard import validate_uploaded_file
 from app.services.activity import record_user_activity
 from app.services.audit import record_audit_log
 from app.services.billing import check_org_quota, record_usage_event
+from app.services.llm import get_llm_provider
 from app.services.queue import FastAPIBackgroundQueue
 from app.services.storage import compute_sha256, save_uploaded_file
 from app.services.vendor_memory import record_vendor_correction
@@ -404,3 +408,105 @@ def retry_invoice(
     queue = FastAPIBackgroundQueue(background_tasks)
     queue.enqueue(process_invoice_pipeline, invoice.id)
     return invoice
+
+
+@router.post("/{invoice_id}/summary")
+def generate_invoice_bilingual_summary(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, str]:
+    """Generate a live AI summary of the whole invoice in both English and Hindi."""
+    invoice = (
+        db.query(Invoice)
+        .options(joinedload(Invoice.line_items))
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
+
+    items = [
+        {
+            "description": li.description,
+            "hsn_sac": li.hsn_sac,
+            "qty": float(li.qty),
+            "rate": format_inr(li.rate_paise),
+            "tax_pct": float(li.tax_percent),
+            "amount": format_inr(li.amount_paise),
+        }
+        for li in invoice.line_items
+    ]
+    snapshot = {
+        "invoice_number": invoice.invoice_number,
+        "vendor_name": invoice.vendor_name,
+        "vendor_gstin": invoice.vendor_gstin,
+        "buyer_gstin": invoice.buyer_gstin,
+        "invoice_date": invoice.invoice_date,
+        "due_date": invoice.due_date,
+        "status": invoice.status,
+        "subtotal": format_inr(invoice.subtotal_paise),
+        "cgst": format_inr(invoice.cgst_paise),
+        "sgst": format_inr(invoice.sgst_paise),
+        "igst": format_inr(invoice.igst_paise),
+        "total": format_inr(invoice.total_paise),
+        "tds_section": invoice.tds_section,
+        "tds_amount": format_inr(invoice.tds_amount_paise),
+        "net_payable": format_inr(invoice.net_payable_paise),
+        "gstr2b_status": invoice.gstr2b_status,
+        "itc_at_risk": format_inr(invoice.itc_at_risk_paise),
+        "validation_results": invoice.validation_results,
+        "anomaly_score": invoice.anomaly_score,
+        "anomaly_explanation": invoice.anomaly_explanation,
+        "decision_reasons": invoice.decision_reasons,
+        "line_items": items,
+    }
+
+    prompt = (
+        "Explain this entire Indian GST invoice in simple, friendly, easy-to-understand "
+        "everyday language — as if you are explaining it to a non-technical business owner "
+        "in 2 short paragraphs, WITHOUT bullet lists or robotic labels.\n"
+        "Cover naturally in plain sentences: who sent the bill and when, what items/services "
+        "were billed, the subtotal, GST taxes, any TDS deduction, and final payable amount in ₹, "
+        "whether any checks failed or look unusual (in simple words, e.g., GSTIN format issue), "
+        "and its current status / what to do next.\n"
+        "Write this explanation in BOTH:\n"
+        "1. `english`: clear, conversational English.\n"
+        "2. `hindi`: clear, natural, everyday Hindi in Devanagari script (not overly formal).\n"
+        'Return ONLY valid JSON with keys {"english": "...", "hindi": "..."} '
+        "(no markdown fences).\n"
+        f"Invoice data: {json.dumps(snapshot, default=str)}"
+    )
+    res = get_llm_provider().generate_text(prompt)
+    cleaned = res.data.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            cleaned,
+            flags=re.IGNORECASE | re.DOTALL,
+        ).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return {
+                "english": str(parsed.get("english", "")).strip(),
+                "hindi": str(parsed.get("hindi", "")).strip(),
+            }
+    except json.JSONDecodeError:
+        pass
+
+    en_match = re.search(r'"english"\s*:\s*"((?:[^"\\]|\\.)*)', cleaned, re.DOTALL)
+    hi_match = re.search(r'"hindi"\s*:\s*"((?:[^"\\]|\\.)*)', cleaned, re.DOTALL)
+    if en_match or hi_match:
+        en_text = (
+            en_match.group(1).replace("\\n", "\n").replace('\\"', '"') if en_match else ""
+        )
+        hi_text = (
+            hi_match.group(1).replace("\\n", "\n").replace('\\"', '"') if hi_match else ""
+        )
+        return {"english": en_text.strip(), "hindi": hi_text.strip()}
+    return {"english": cleaned, "hindi": ""}
