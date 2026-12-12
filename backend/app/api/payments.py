@@ -77,7 +77,7 @@ def generate_neft_batch_csv(
     payload: PaymentBatchRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Response:
     """Generate bank-upload NEFT/RTGS/IMPS CSV with TDS netted out."""
     items = list_payable_invoices(db=db, current_user=current_user)
@@ -137,7 +137,7 @@ def generate_neft_batch_csv(
 def generate_upi_batch(
     payload: PaymentBatchRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> list[dict[str, Any]]:
     """Generate UPI payment list (<= ₹1,00,000 per UPI transaction) with TDS netted out."""
     items = list_payable_invoices(db=db, current_user=current_user)
