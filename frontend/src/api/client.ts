@@ -137,10 +137,13 @@ export const api = {
       body: JSON.stringify({ invoice_ids }),
     }),
 
-  askCopilot: (question: string) =>
-    request<{ answer: string; sql: string; rows: any[]; cost_inr: number }>("/copilot/ask", {
+  askCopilot: (
+    question: string,
+    history: Array<{ role: "user" | "assistant"; content: string }> = []
+  ) =>
+    request<{ answer: string; sql: string; rows: any[] }>("/copilot/ask", {
       method: "POST",
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history }),
     }),
 
   downloadReport: async (report_type: string, format: "csv" | "pdf"): Promise<void> => {
@@ -197,6 +200,10 @@ export const api = {
 
   retryInvoice: (id: number) =>
     request<InvoiceSummary>(`/invoices/${id}/retry`, {
+      method: "POST",
+    }),
+  getInvoiceSummary: (id: number) =>
+    request<{ english: string; hindi: string }>(`/invoices/${id}/summary`, {
       method: "POST",
     }),
 
