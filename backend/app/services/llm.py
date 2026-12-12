@@ -106,7 +106,7 @@ class GeminiProvider:
         response = self._client.models.generate_content(
             model=self._model,
             contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=256),
+            config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=1536),
         )
         usage = getattr(response, "usage_metadata", None)
         in_tok = int(getattr(usage, "prompt_token_count", 0) or 0)
@@ -183,7 +183,7 @@ class OpenAIProvider:
                 "model": self._model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.2,
-                "max_tokens": 256,
+                "max_tokens": 1536,
             },
             timeout=30.0,
         )
@@ -264,7 +264,7 @@ class AnthropicProvider:
             headers={"x-api-key": self._api_key, "anthropic-version": "2023-06-01"},
             json={
                 "model": self._model,
-                "max_tokens": 256,
+                "max_tokens": 1536,
                 "messages": [{"role": "user", "content": prompt}],
             },
             timeout=30.0,
