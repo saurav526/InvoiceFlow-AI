@@ -3,11 +3,14 @@ import { Save } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import type { SystemSettings } from "../types";
+import { formatINR } from "../utils/currency";
 
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [billing, setBilling] = useState<any>(null);
+  const [plans, setPlans] = useState<any[]>([]);
+  const [billInvoices, setBillInvoices] = useState<any[]>([]);
   const [integrationMsg, setIntegrationMsg] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,6 +18,8 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     api.getSettings().then(setSettings);
     api.getBillingUsage().then(setBilling).catch(() => {});
+    api.getBillingPlans().then(setPlans).catch(() => {});
+    api.getBillingInvoices().then(setBillInvoices).catch(() => {});
   }, []);
 
   if (!settings) {
@@ -186,18 +191,55 @@ export const SettingsPage: React.FC = () => {
             </strong>{" "}
             invoices this month
           </div>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await api.checkoutPlan("enterprise", "razorpay");
-                setIntegrationMsg(`Upgraded to ${res.plan} (${res.mode} mode): ${res.checkout_url}`);
-                api.getBillingUsage().then(setBilling);
-              }}
-              className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
-            >
-              Upgrade to Enterprise (Razorpay Test Mode)
-            </button>
+          {isAdmin && plans.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              {plans.map((p) => (
+                <div key={p.code} className="p-4 rounded-xl border bg-slate-50 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-slate-900">{p.name}</div>
+                    <div className="text-lg font-bold text-indigo-700 mt-1">
+                      {formatINR(p.monthly_price_paise)}/mo
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      +18% GST ({formatINR(p.gst_amount_paise)}) = {formatINR(p.total_with_gst_paise)}
+                    </div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      Up to {p.monthly_invoice_limit.toLocaleString("en-IN")} invoices/mo
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await api.checkoutPlan(p.code, "razorpay");
+                      setIntegrationMsg(
+                        `Upgraded to ${res.plan} (${res.total_display} incl. 18% GST) — Invoice ${res.billing_invoice_number}`
+                      );
+                      api.getBillingUsage().then(setBilling);
+                      api.getBillingInvoices().then(setBillInvoices);
+                    }}
+                    className="w-full py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                  >
+                    Select {p.name} (Razorpay Test)
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {billInvoices.length > 0 && (
+            <div className="pt-3 border-t space-y-1.5 text-xs">
+              <div className="font-semibold text-slate-700 uppercase">GST Subscription Invoices</div>
+              {billInvoices.map((bi) => (
+                <div key={bi.id} className="p-2.5 rounded bg-slate-50 flex justify-between">
+                  <span>
+                    <strong>{bi.invoice_number}</strong> ({bi.plan_code.toUpperCase()}, SAC {bi.sac_code})
+                  </span>
+                  <span>
+                    Base {formatINR(bi.base_amount_paise)} + GST {formatINR(bi.gst_amount_paise)} ={" "}
+                    <strong>{formatINR(bi.total_paise)}</strong>
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}
