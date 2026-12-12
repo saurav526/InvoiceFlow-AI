@@ -26,7 +26,7 @@ def read_settings(
 def update_settings(
     payload: SettingsUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> SystemSettings:
     """Update decision thresholds (admin only)."""
     row = get_or_create_settings(db, organization_id=current_user.organization_id)
