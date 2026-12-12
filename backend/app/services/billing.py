@@ -1,25 +1,41 @@
-"""Usage metering and Stripe/Razorpay test-mode subscription management."""
+"""Usage metering and configurable ₹ Razorpay test-mode subscription management."""
 
 from datetime import datetime, timezone
 from typing import Any
+import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.organization import Organization, UsageEvent
+from app.core.currency import format_inr
+from app.models.organization import BillingInvoice, BillingPlan, Organization, UsageEvent
 
 PLAN_LIMITS: dict[str, int] = {
     "free": 50,
+    "starter": 100,
+    "growth": 1000,
+    "business": 10000,
     "pro": 1000,
     "enterprise": 50000,
 }
 
-PLAN_PRICES_INR: dict[str, int] = {
-    "free": 0,
-    "pro": 4999,
-    "enterprise": 19999,
-}
+DEFAULT_PLANS: list[dict[str, Any]] = [
+    {"code": "starter", "name": "Starter", "monthly_price_paise": 99900, "monthly_invoice_limit": 100, "gst_rate_pct": 18.0},
+    {"code": "growth", "name": "Growth", "monthly_price_paise": 499900, "monthly_invoice_limit": 1000, "gst_rate_pct": 18.0},
+    {"code": "business", "name": "Business", "monthly_price_paise": 1499900, "monthly_invoice_limit": 10000, "gst_rate_pct": 18.0},
+]
+
+
+def ensure_default_plans(db: Session) -> list[BillingPlan]:
+    """Seed configurable ₹ plans into billing_plans if empty."""
+    existing = db.query(BillingPlan).order_by(BillingPlan.monthly_price_paise.asc()).all()
+    if existing:
+        return existing
+    for p in DEFAULT_PLANS:
+        db.add(BillingPlan(**p))
+    db.commit()
+    return db.query(BillingPlan).order_by(BillingPlan.monthly_price_paise.asc()).all()
 
 
 def get_or_create_default_org(db: Session) -> Organization:
@@ -30,8 +46,8 @@ def get_or_create_default_org(db: Session) -> Organization:
             id=1,
             name="Acme India Pvt Ltd",
             slug="acme-india",
-            plan="pro",
-            monthly_invoice_limit=PLAN_LIMITS["pro"],
+            plan="growth",
+            monthly_invoice_limit=PLAN_LIMITS["growth"],
         )
         db.add(org)
         db.commit()
@@ -99,17 +115,39 @@ def create_test_checkout(
     plan: str,
     provider: str = "razorpay",
 ) -> dict[str, Any]:
-    """Create a Stripe or Razorpay test-mode subscription upgrade and apply plan limits."""
-    if plan not in PLAN_LIMITS:
+    """Upgrade organization plan via Razorpay test mode and issue a GST-compliant billing invoice."""
+    plans = {p.code: p for p in ensure_default_plans(db)}
+    plan_obj = plans.get(plan.lower().strip())
+    if plan_obj is None:
         raise HTTPException(status_code=400, detail=f"Unknown plan: {plan}")
+
     org = db.get(Organization, organization_id)
     if org is None:
         raise HTTPException(status_code=404, detail="Organization not found")
 
-    org.plan = plan
-    org.monthly_invoice_limit = PLAN_LIMITS[plan]
+    base_paise = plan_obj.monthly_price_paise
+    gst_paise = int(round(base_paise * (plan_obj.gst_rate_pct / 100.0)))
+    total_paise = base_paise + gst_paise
+
+    org.plan = plan_obj.code
+    org.monthly_invoice_limit = plan_obj.monthly_invoice_limit
     org.billing_provider = provider
     org.subscription_status = "active_test_mode"
+
+    pay_ref = f"rzp_test_{uuid.uuid4().hex[:10]}"
+    inv_num = f"IF-BILL-{datetime.now(timezone.utc).strftime('%Y%m')}-{uuid.uuid4().hex[:6].upper()}"
+    bill_inv = BillingInvoice(
+        organization_id=org.id,
+        invoice_number=inv_num,
+        plan_code=plan_obj.code,
+        base_amount_paise=base_paise,
+        gst_rate_pct=plan_obj.gst_rate_pct,
+        gst_amount_paise=gst_paise,
+        total_paise=total_paise,
+        provider=provider,
+        payment_ref=pay_ref,
+    )
+    db.add(bill_inv)
     db.commit()
     db.refresh(org)
 
@@ -118,7 +156,13 @@ def create_test_checkout(
         "mode": "test",
         "plan": org.plan,
         "monthly_invoice_limit": org.monthly_invoice_limit,
-        "amount_inr": PLAN_PRICES_INR[plan],
-        "checkout_url": f"https://test-checkout.{provider}.example/session/{org.slug}-{plan}",
+        "base_amount_paise": base_paise,
+        "gst_rate_pct": plan_obj.gst_rate_pct,
+        "gst_amount_paise": gst_paise,
+        "total_paise": total_paise,
+        "total_display": format_inr(total_paise),
+        "billing_invoice_number": inv_num,
+        "payment_ref": pay_ref,
+        "checkout_url": f"https://test-checkout.{provider}.example/session/{org.slug}-{plan_obj.code}",
         "status": "activated",
     }
