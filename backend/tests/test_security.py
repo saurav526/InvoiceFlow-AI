@@ -88,3 +88,18 @@ def test_prompt_injection_detected_and_blocks_auto_approve() -> None:
     )
     assert decision == InvoiceStatus.REVIEW_REQUIRED.value
     assert any("Security alert" in r for r in reasons)
+
+
+def test_security_headers_and_owner_role() -> None:
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.models.user import UserRole
+
+    assert UserRole.OWNER.value == "owner"
+    assert UserRole.APPROVER.value == "approver"
+
+    client = TestClient(app)
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "SAMEORIGIN"
