@@ -20,7 +20,7 @@ router = APIRouter(prefix="/compliance", tags=["compliance"])
 async def upload_gstr2b(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> dict[str, Any]:
     """Upload GSTR-2B JSON (GST portal B2B format or flat list) and reconcile org invoices."""
     raw = await file.read()
