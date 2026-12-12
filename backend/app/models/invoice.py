@@ -85,6 +85,7 @@ class Invoice(Base):
     inr_total_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     bank_details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    bank_details_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     irn: Mapped[str | None] = mapped_column(String(128), nullable=True)
     eway_bill_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     qr_present: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
