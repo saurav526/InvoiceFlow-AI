@@ -33,6 +33,10 @@ export const InvoiceDetailPage: React.FC = () => {
   const [editForm, setEditForm] = useState<Record<string, string | number>>({});
   const [activeField, setActiveField] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [summary, setSummary] = useState<{ english: string; hindi: string } | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
@@ -103,9 +107,20 @@ export const InvoiceDetailPage: React.FC = () => {
 
   const handleApprove = async () => {
     setBusy(true);
+    setActionBanner(null);
     try {
       const updated = await api.approveInvoice(invoice.id, "Approved via UI");
       setInvoice(updated);
+      const exportName = updated.export_path?.split("/").pop() || "Tally XML";
+      setActionBanner({
+        type: "success",
+        text: `Invoice approved and exported (${exportName}). You can download the Tally XML below or above.`,
+      });
+    } catch (err) {
+      setActionBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Approve & Export failed",
+      });
     } finally {
       setBusy(false);
     }
@@ -113,9 +128,19 @@ export const InvoiceDetailPage: React.FC = () => {
 
   const handleReject = async () => {
     setBusy(true);
+    setActionBanner(null);
     try {
       const updated = await api.rejectInvoice(invoice.id, "Rejected via UI");
       setInvoice(updated);
+      setActionBanner({
+        type: "success",
+        text: "Invoice rejected and moved out of the approval queue.",
+      });
+    } catch (err) {
+      setActionBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Reject failed",
+      });
     } finally {
       setBusy(false);
     }
@@ -123,6 +148,7 @@ export const InvoiceDetailPage: React.FC = () => {
 
   const handleSaveEdit = async () => {
     setBusy(true);
+    setActionBanner(null);
     try {
       const updated = await api.editInvoice(invoice.id, {
         ...editForm,
@@ -134,8 +160,29 @@ export const InvoiceDetailPage: React.FC = () => {
       });
       setInvoice(updated);
       setEditing(false);
+      setActionBanner({
+        type: "success",
+        text: "Changes saved and deterministic validations re-run.",
+      });
+    } catch (err) {
+      setActionBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to save changes",
+      });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDownloadXml = async () => {
+    setActionBanner(null);
+    try {
+      await api.downloadExportXml(invoice.id);
+    } catch (err) {
+      setActionBanner({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to download Tally XML",
+      });
     }
   };
 
@@ -162,11 +209,11 @@ export const InvoiceDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           {invoice.export_path && (
             <button
-              onClick={() => api.downloadExportXml(invoice.id)}
+              onClick={handleDownloadXml}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
             >
               <Download className="h-3.5 w-3.5" />
-              Tally XML
+              Download Tally XML
             </button>
           )}
           {canAct && invoice.status === "failed" && (
@@ -188,26 +235,57 @@ export const InvoiceDetailPage: React.FC = () => {
                 <Edit3 className="h-3.5 w-3.5" />
                 {editing ? "Cancel Edit" : "Edit"}
               </button>
-              <button
-                onClick={handleReject}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
-              >
-                <X className="h-3.5 w-3.5" />
-                Reject
-              </button>
-              <button
-                onClick={handleApprove}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Approve & Export
-              </button>
+              {invoice.status !== "rejected" && (
+                <button
+                  onClick={handleReject}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {busy ? "Working..." : "Reject"}
+                </button>
+              )}
+              {invoice.status !== "exported" && invoice.status !== "approved" ? (
+                <button
+                  onClick={handleApprove}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {busy ? "Exporting..." : "Approve & Export"}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                  <Check className="h-3.5 w-3.5" />
+                  Approved &amp; Exported
+                </span>
+              )}
             </>
           )}
         </div>
       </div>
+
+      {actionBanner && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-medium ${
+            actionBanner.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-800"
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          {actionBanner.type === "success" && invoice.export_path && (
+            <button
+              type="button"
+              onClick={handleDownloadXml}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-semibold"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download XML
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Original Document */}

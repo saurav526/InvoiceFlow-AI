@@ -53,10 +53,15 @@ class AdminUserCreate(BaseModel):
 @router.get("/organizations", response_model=list[OrgRead])
 def list_organizations(
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> list[Organization]:
-    """List all organizations."""
-    return db.query(Organization).order_by(Organization.id.asc()).all()
+    """List the current user's organization (strictly tenant-scoped)."""
+    return (
+        db.query(Organization)
+        .filter(Organization.id == current_user.organization_id)
+        .order_by(Organization.id.asc())
+        .all()
+    )
 
 
 @router.post("/organizations", response_model=OrgRead, status_code=status.HTTP_201_CREATED)
@@ -100,7 +105,15 @@ def create_org_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> User:
-    """Create a new user in the specified or current organization."""
+    """Create a new user strictly inside the current user's organization."""
+    if (
+        payload.organization_id is not None
+        and payload.organization_id != current_user.organization_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot create users in another organization.",
+        )
     if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(status_code=409, detail="Email already registered")
     user = User(
@@ -108,7 +121,7 @@ def create_org_user(
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name,
         role=payload.role,
-        organization_id=payload.organization_id or current_user.organization_id,
+        organization_id=current_user.organization_id,
     )
     db.add(user)
     db.commit()
