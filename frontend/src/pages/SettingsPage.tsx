@@ -7,11 +7,14 @@ import type { SystemSettings } from "../types";
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [billing, setBilling] = useState<any>(null);
+  const [integrationMsg, setIntegrationMsg] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then(setSettings);
+    api.getBillingUsage().then(setBilling).catch(() => {});
   }, []);
 
   if (!settings) {
@@ -138,6 +141,66 @@ export const SettingsPage: React.FC = () => {
           <div className="text-xs text-slate-400">Only admins can modify threshold settings.</div>
         )}
       </form>
+
+      {/* Integrations & Billing */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-900">Accounting Integrations</h2>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            disabled={!isAdmin}
+            onClick={async () => {
+              const res = await api.zohoAuthorize();
+              setIntegrationMsg(`Zoho OAuth2 URL: ${res.authorize_url}`);
+            }}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+          >
+            Connect Zoho Books (OAuth2)
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await api.testTallyHttp();
+              setIntegrationMsg(`TallyPrime HTTP (${res.status}): ${res.message}`);
+            }}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold hover:bg-slate-50"
+          >
+            Test TallyPrime HTTP
+          </button>
+        </div>
+        {integrationMsg && (
+          <div className="p-2.5 rounded bg-slate-50 border text-xs text-slate-700 break-all">
+            {integrationMsg}
+          </div>
+        )}
+      </div>
+
+      {billing && (
+        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-3 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900">Plan & Usage Metering</h2>
+          <div className="text-sm text-slate-700">
+            Organization: <strong>{billing.organization_name}</strong> • Plan:{" "}
+            <strong className="uppercase">{billing.plan}</strong> • Usage:{" "}
+            <strong>
+              {billing.invoices_used_this_month} / {billing.monthly_invoice_limit}
+            </strong>{" "}
+            invoices this month
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await api.checkoutPlan("enterprise", "razorpay");
+                setIntegrationMsg(`Upgraded to ${res.plan} (${res.mode} mode): ${res.checkout_url}`);
+                api.getBillingUsage().then(setBilling);
+              }}
+              className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+            >
+              Upgrade to Enterprise (Razorpay Test Mode)
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

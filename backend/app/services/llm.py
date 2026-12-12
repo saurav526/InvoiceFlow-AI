@@ -319,12 +319,97 @@ class OllamaProvider:
         )
 
 
+class DemoPDFTextProvider:
+    """Demo-mode PDF text extractor used only when DEMO_MODE=true and no API key is set."""
+
+    def extract_invoice(
+        self, file_bytes: bytes, mime_type: str
+    ) -> LLMResult[ExtractedInvoiceData]:
+        import re
+        from io import BytesIO
+        from pypdf import PdfReader
+        from app.schemas.invoice import ExtractedLineItem, FieldConfidences
+
+        text = ""
+        if mime_type == "application/pdf":
+            reader = PdfReader(BytesIO(file_bytes))
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+
+        def find(pattern: str, default: str = "") -> str:
+            m = re.search(pattern, text)
+            return m.group(1).strip() if m else default
+
+        subtotal = float(find(r"Subtotal:\s*INR\s*([\d.]+)", "0"))
+        cgst = float(find(r"CGST \(9%\):\s*INR\s*([\d.]+)", "0"))
+        sgst = float(find(r"SGST \(9%\):\s*INR\s*([\d.]+)", "0"))
+        igst = float(find(r"IGST \(18%\):\s*INR\s*([\d.]+)", "0"))
+        total = float(find(r"Grand Total:\s*INR\s*([\d.]+)", "0"))
+
+        line_match = re.search(
+            r"Amount \(INR\)\s*\n(.+?)\s+(\d+)\s+([\d.]+)\s+(\d+)%\s+([\d.]+)",
+            text,
+            re.DOTALL,
+        )
+        if line_match:
+            items = [
+                ExtractedLineItem(
+                    description=line_match.group(1).strip(),
+                    qty=float(line_match.group(2)),
+                    rate=float(line_match.group(3)),
+                    tax_percent=float(line_match.group(4)),
+                    amount=float(line_match.group(5)),
+                )
+            ]
+        else:
+            items = [
+                ExtractedLineItem(
+                    description="Services",
+                    qty=1.0,
+                    rate=subtotal,
+                    tax_percent=18.0,
+                    amount=subtotal,
+                )
+            ]
+
+        data = ExtractedInvoiceData(
+            vendor_name=find(r"Supplier:\s*(.+)", "Demo Vendor"),
+            vendor_gstin=find(r"Supplier GSTIN:\s*([A-Z0-9]+)", "27AABCU9603R1ZP"),
+            invoice_number=find(r"Invoice No:\s*(\S+)", "DEMO-001"),
+            invoice_date=find(r"Invoice Date:\s*(\d{4}-\d{2}-\d{2})", "2026-12-01"),
+            due_date=find(r"Due Date:\s*(\d{4}-\d{2}-\d{2})", "2026-12-31"),
+            line_items=items,
+            subtotal=subtotal,
+            cgst=cgst,
+            sgst=sgst,
+            igst=igst,
+            total=total,
+            currency="INR",
+            confidences=FieldConfidences(),
+        )
+        return LLMResult(
+            data=data,
+            token_count=320,
+            cost_usd=0.00012,
+            model_name="demo-pdf-parser",
+        )
+
+    def generate_text(self, prompt: str) -> LLMResult[str]:
+        return LLMResult(
+            data="Amount compared against vendor historical distribution.",
+            token_count=45,
+            cost_usd=0.00001,
+            model_name="demo-pdf-parser",
+        )
+
+
 def get_llm_provider(model_override: str | None = None) -> LLMProvider:
     """Instantiate configured LLM provider from environment settings."""
     settings = get_settings()
     provider = settings.llm_provider.lower().strip()
     model = model_override or settings.llm_model
     if provider == "gemini":
+        if not settings.gemini_api_key and settings.demo_mode:
+            return DemoPDFTextProvider()
         return GeminiProvider(api_key=settings.gemini_api_key, model=model)
     if provider == "openai":
         return OpenAIProvider(api_key=settings.openai_api_key, model=model)

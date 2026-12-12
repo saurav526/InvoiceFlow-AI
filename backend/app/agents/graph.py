@@ -12,6 +12,7 @@ from app.agents.extraction import run_extraction_node
 from app.agents.ingestion import run_ingestion_node
 from app.agents.state import InvoiceGraphState
 from app.agents.validation import run_validation_node
+from app.core.langfuse_tracer import emit_langfuse_trace
 from app.database import SessionLocal
 from app.models.invoice import Invoice, InvoiceStatus
 from app.services.audit import record_audit_log
@@ -60,6 +61,11 @@ def process_invoice_pipeline(
     try:
         app_graph = build_invoice_graph(db=session, llm=llm)
         result: InvoiceGraphState = app_graph.invoke({"invoice_id": invoice_id})
+        emit_langfuse_trace(
+            invoice_id=invoice_id,
+            status=str(result.get("decision", "completed")),
+            metadata={"anomaly_score": result.get("anomaly_score")},
+        )
         return result
     except Exception as exc:
         invoice = session.get(Invoice, invoice_id)

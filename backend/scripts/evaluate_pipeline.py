@@ -17,6 +17,7 @@ from app.agents.graph import process_invoice_pipeline  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.database import Base  # noqa: E402
 from app.models import *  # noqa: F401, F403, E402
+from app.models.audit_log import AuditLog  # noqa: E402
 from app.models.invoice import Invoice, InvoiceStatus  # noqa: E402
 from app.schemas.invoice import ExtractedInvoiceData, ExtractedLineItem, FieldConfidences  # noqa: E402
 from app.services.llm import LLMResult, get_llm_provider  # noqa: E402
@@ -101,9 +102,15 @@ def main() -> None:
         action="store_true",
         help="Use deterministic PDF-text extraction instead of calling live Gemini API",
     )
+    parser.add_argument(
+        "--min-accuracy",
+        type=float,
+        default=92.0,
+        help="Minimum field-level accuracy percentage required to pass CI gate",
+    )
     args = parser.parse_args()
 
-    base_dir = Path(__file__).resolve().parents[1] / "synthetic_data"
+    base_dir = Path(__file__).resolve().parents[2] / "data" / "synthetic"
     labels = json.loads((base_dir / "labels.json").read_text(encoding="utf-8"))
     pdf_dir = base_dir / "pdfs"
 
@@ -179,11 +186,24 @@ def main() -> None:
     error_recall = (tp_errors / (tp_errors + fn_errors)) * 100.0 if (tp_errors + fn_errors) else 0.0
     auto_precision = (auto_approved_clean / auto_approved) * 100.0 if auto_approved else 0.0
 
-    print(f"=== InvoiceFlow AI Evaluation Report ({mode}) ===")
-    print(f"Invoices evaluated       : {len(labels)}")
-    print(f"Field-level accuracy     : {field_acc:.1f}% ({matched_fields}/{total_field_checks})")
-    print(f"Error detection recall   : {error_recall:.1f}% ({tp_errors}/{tp_errors + fn_errors})")
-    print(f"Auto-approval precision  : {auto_precision:.1f}% ({auto_approved_clean}/{auto_approved})")
+    total_cost = sum(
+        float(lg.cost_usd or 0.0)
+        for lg in db.query(AuditLog).all()  # type: ignore[name-defined]
+    )
+    cost_per_invoice = total_cost / len(labels) if labels else 0.0
+
+    print(f"### InvoiceFlow AI Evaluation Report (`{mode}`)\n")
+    print("| Metric | Value | Details |")
+    print("| :--- | :--- | :--- |")
+    print(f"| Invoices Evaluated | {len(labels)} | Synthetic Indian GST PDFs |")
+    print(f"| Field-Level Accuracy | **{field_acc:.1f}%** | {matched_fields}/{total_field_checks} fields |")
+    print(f"| Error Detection Recall | **{error_recall:.1f}%** | {tp_errors}/{tp_errors + fn_errors} broken invoices caught |")
+    print(f"| Auto-Approval Precision | **{auto_precision:.1f}%** | {auto_approved_clean}/{auto_approved} clean approvals |")
+    print(f"| Avg Cost / Invoice | **${cost_per_invoice:.5f}** | Total ${total_cost:.5f} |")
+
+    if field_acc < args.min_accuracy:
+        print(f"\nFAIL: Accuracy {field_acc:.1f}% is below gate {args.min_accuracy:.1f}%")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import React from "react";
 import { NavLink, Outlet } from "react-router-dom";
+import { Building2, ClipboardList, Shield } from "lucide-react";
 import {
   AlertCircle,
   FileText,
@@ -14,7 +15,10 @@ const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/invoices", label: "Invoices", icon: FileText, end: false },
   { to: "/review-queue", label: "Review Queue", icon: AlertCircle, end: false },
+  { to: "/vendors", label: "Vendors", icon: Building2, end: false },
+  { to: "/purchase-orders", label: "POs & GRNs", icon: ClipboardList, end: false },
   { to: "/settings", label: "Settings", icon: Settings, end: false },
+  { to: "/admin", label: "Admin", icon: Shield, end: false },
 ];
 
 export const Layout: React.FC = () => {

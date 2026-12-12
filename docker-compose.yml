@@ -38,9 +38,22 @@ services:
     build:
       context: ./frontend
     ports:
-      - "3000:80"
+      - "5173:80"
     depends_on:
       - api
+
+  langfuse:
+    image: langfuse/langfuse:2
+    ports:
+      - "3001:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-invoiceflow}:${POSTGRES_PASSWORD:-invoiceflow}@db:5432/${POSTGRES_DB:-invoiceflow}
+      NEXTAUTH_SECRET: ${JWT_SECRET_KEY:-invoiceflow-langfuse-secret}
+      SALT: invoiceflow-salt
+      NEXTAUTH_URL: http://localhost:3001
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

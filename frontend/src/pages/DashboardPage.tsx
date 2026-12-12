@@ -1,9 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Cpu,
   FileCheck2,
   IndianRupee,
   UploadCloud,
@@ -15,14 +25,19 @@ import type { DashboardAnalytics } from "../types";
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
   const [data, setData] = useState<DashboardAnalytics | null>(null);
+  const [cashFlow, setCashFlow] = useState<any>(null);
+  const [costs, setCosts] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
 
   const loadDashboard = () => {
-    api
-      .getDashboard()
-      .then(setData)
+    Promise.all([api.getDashboard(), api.getCashFlow(), api.getCostAnalytics()])
+      .then(([d, cf, c]) => {
+        setData(d);
+        setCashFlow(cf);
+        setCosts(c);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -180,6 +195,65 @@ export const DashboardPage: React.FC = () => {
             No processed vendor spend data yet. Upload an invoice or run the seed script.
           </div>
         )}
+      </div>
+
+      {/* Cash-Flow Forecast & LLM Cost Observability */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-slate-900 mb-1">
+            8-Week Cash-Flow Payables Forecast
+          </h2>
+          <p className="text-xs text-slate-500 mb-4">
+            Upcoming weekly payables & crunch risk ({cashFlow?.crunch_weeks?.length ?? 0} crunch weeks)
+          </p>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cashFlow?.weekly_forecast || []}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis dataKey="week" tick={{ fontSize: 10 }} />
+                <YAxis tick={{ fontSize: 10 }} />
+                <Tooltip />
+                <Bar dataKey="projected_payables" fill="#4f46e5" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">LLM Cost & Latency</h2>
+              <p className="text-xs text-slate-500">Per-invoice cost and node execution telemetry</p>
+            </div>
+            <Cpu className="h-5 w-5 text-indigo-600" />
+          </div>
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <div className="p-3 rounded-lg bg-slate-50">
+              <div className="text-xs text-slate-500">Total Cost</div>
+              <div className="text-lg font-bold text-slate-900">
+                ${(costs?.total_cost_usd ?? 0).toFixed(4)}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50">
+              <div className="text-xs text-slate-500">Cost / Invoice</div>
+              <div className="text-lg font-bold text-slate-900">
+                ${(costs?.avg_cost_per_invoice_usd ?? 0).toFixed(4)}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50">
+              <div className="text-xs text-slate-500">Tokens</div>
+              <div className="text-lg font-bold text-slate-900">{costs?.total_tokens ?? 0}</div>
+            </div>
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {(costs?.latency_by_node || []).map((n: any) => (
+              <div key={n.node_name} className="flex justify-between py-1 border-b border-slate-100">
+                <span className="uppercase font-medium text-slate-700">{n.node_name}</span>
+                <span className="text-slate-500">{n.avg_latency_ms} ms avg</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

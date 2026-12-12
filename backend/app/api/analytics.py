@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.database import get_db
 from app.ml.forecaster import build_cash_flow_forecast
+from app.models.audit_log import AuditLog
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.user import User
 from app.schemas.analytics import DashboardAnalytics, VendorSpendItem
@@ -103,3 +104,53 @@ def get_cash_flow_forecast(
 ) -> dict[str, Any]:
     """Return 8-week payables forecast, crunch risk flags, and payment suggestions."""
     return build_cash_flow_forecast(db=db, organization_id=current_user.organization_id)
+
+
+@router.get("/costs")
+def get_cost_analytics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Return LLM cost per invoice, latency per node, and model usage breakdown."""
+    inv_ids = [
+        row[0]
+        for row in db.query(Invoice.id)
+        .filter(Invoice.organization_id == current_user.organization_id)
+        .all()
+    ]
+    if not inv_ids:
+        return {
+            "total_cost_usd": 0.0,
+            "avg_cost_per_invoice_usd": 0.0,
+            "total_tokens": 0,
+            "latency_by_node": [],
+            "model_usage": [],
+        }
+
+    logs = db.query(AuditLog).filter(AuditLog.invoice_id.in_(inv_ids)).all()
+    total_cost = sum(float(lg.cost_usd or 0.0) for lg in logs)
+    total_tokens = sum(int(lg.token_count or 0) for lg in logs)
+
+    node_latencies: dict[str, list[float]] = defaultdict(list)
+    model_stats: dict[str, dict[str, Any]] = {}
+    for lg in logs:
+        node_latencies[lg.node_name].append(float(lg.latency_ms or 0.0))
+        if lg.model_name:
+            m = model_stats.setdefault(
+                lg.model_name, {"model_name": lg.model_name, "calls": 0, "tokens": 0, "cost_usd": 0.0}
+            )
+            m["calls"] += 1
+            m["tokens"] += int(lg.token_count or 0)
+            m["cost_usd"] = round(m["cost_usd"] + float(lg.cost_usd or 0.0), 6)
+
+    latency_by_node = [
+        {"node_name": k, "avg_latency_ms": round(sum(v) / len(v), 2)}
+        for k, v in node_latencies.items()
+    ]
+    return {
+        "total_cost_usd": round(total_cost, 6),
+        "avg_cost_per_invoice_usd": round(total_cost / len(inv_ids), 6),
+        "total_tokens": total_tokens,
+        "latency_by_node": latency_by_node,
+        "model_usage": list(model_stats.values()),
+    }

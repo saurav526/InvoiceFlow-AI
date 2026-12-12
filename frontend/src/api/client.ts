@@ -51,6 +51,33 @@ export const api = {
   me: () => request<User>("/auth/me"),
 
   getDashboard: () => request<DashboardAnalytics>("/analytics/dashboard"),
+  getCashFlow: () => request<any>("/analytics/cash-flow"),
+  getCostAnalytics: () => request<any>("/analytics/costs"),
+
+  listVendors: () => request<any[]>("/vendors"),
+  createVendor: (payload: { name: string; gstin: string; email?: string; category?: string }) =>
+    request<any>("/vendors", { method: "POST", body: JSON.stringify(payload) }),
+
+  listPurchaseOrders: () => request<any[]>("/purchase-orders"),
+  createPurchaseOrder: (payload: { po_number: string; vendor_id: number; expected_amount: number }) =>
+    request<any>("/purchase-orders", { method: "POST", body: JSON.stringify(payload) }),
+
+  listGoodsReceipts: () => request<any[]>("/goods-receipts"),
+  createGoodsReceipt: (payload: { grn_number: string; po_id: number; received_amount: number; received_date: string }) =>
+    request<any>("/goods-receipts", { method: "POST", body: JSON.stringify(payload) }),
+
+  getBillingUsage: () => request<any>("/billing/usage"),
+  checkoutPlan: (plan: string, provider = "razorpay") =>
+    request<any>("/billing/checkout", { method: "POST", body: JSON.stringify({ plan, provider }) }),
+
+  zohoAuthorize: () => request<{ authorize_url: string }>("/integrations/zoho/authorize"),
+  testTallyHttp: (tally_url?: string) =>
+    request<any>("/integrations/tally/test", { method: "POST", body: JSON.stringify({ tally_url }) }),
+
+  listOrgs: () => request<any[]>("/admin/organizations"),
+  listOrgUsers: () => request<any[]>("/admin/users"),
+  createOrgUser: (payload: { email: string; password: string; full_name: string; role: string }) =>
+    request<any>("/admin/users", { method: "POST", body: JSON.stringify(payload) }),
 
   listInvoices: (params?: { status?: string; search?: string }) => {
     const qs = new URLSearchParams();
