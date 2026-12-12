@@ -2,7 +2,7 @@
 
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -53,10 +53,30 @@ APP_FEATURES_SUMMARY = (
 )
 
 
+class ChatTurn(BaseModel):
+    """Single previous turn in the user's Copilot conversation."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
 class CopilotRequest(BaseModel):
     """Natural-language question about the organization's invoices."""
 
     question: str = Field(..., min_length=1, max_length=500)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+
+
+def _format_history(history: list[ChatTurn]) -> str:
+    """Format recent conversation turns for LLM context."""
+    if not history:
+        return "None (start of conversation)."
+    recent = history[-10:]
+    lines = [
+        f"{'User' if t.role == 'user' else 'Copilot'}: {t.content[:600]}"
+        for t in recent
+    ]
+    return "\n".join(lines)
 
 
 def _parse_route_json(raw: str) -> dict[str, str]:
@@ -107,29 +127,32 @@ def ask_copilot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Route prompt via real LLM: run tenant-scoped SQL, answer app Qs, or state limits."""
+    """Route prompt via real LLM with conversation memory."""
     llm = get_llm_provider()
+    history_text = _format_history(payload.history)
     route_prompt = (
         "You are InvoiceFlow AI Copilot. Your ONLY domain is Indian business finance, GST, "
         "invoices, vendors, purchase orders, GRNs, GSTR-2B/ITC, TDS, MSME 45-day rules, "
         "payments, accounting, and InvoiceFlow AI features.\n"
         f"{APP_FEATURES_SUMMARY}\n"
         f"{SCHEMA_DESCRIPTION}\n"
-        "Classify the user's message into ONE of three modes and respond ONLY as valid JSON "
-        'with keys {"mode": "...", "sql": "...", "reply": "..."} (no markdown fences):\n'
+        f"Conversation history (use this to resolve follow-ups like 'that vendor', "
+        f"'previous question', or 'their GSTIN'):\n{history_text}\n\n"
+        "Classify the user's latest message into ONE of three modes and respond ONLY as valid "
+        'JSON with keys {"mode": "...", "sql": "...", "reply": "..."} (no markdown fences):\n'
         '1. mode="sql": The user asks a data/analytics/status question about their invoices, '
         "vendors, POs, GRNs, GSTR-2B, TDS, payments, approval slabs, or audit logs. Put ONE "
         "read-only SQL SELECT query in `sql` (use LIKE, never ILIKE; MUST include "
         "`organization_id = :org_id` in WHERE) and leave `reply` empty.\n"
-        '2. mode="assistant": The user greets you or asks about InvoiceFlow AI features, '
-        "workflows, or how-to. Leave `sql` empty and write a helpful, natural, non-canned "
-        "`reply` directly addressing their prompt.\n"
+        '2. mode="assistant": The user greets you, refers to the conversation itself, or asks '
+        "about InvoiceFlow AI features, workflows, or how-to. Leave `sql` empty and write a "
+        "helpful, natural, non-canned `reply` directly addressing their prompt.\n"
         '3. mode="out_of_scope": The user asks about anything outside finance, invoices, GST, '
         "accounting, or InvoiceFlow AI features (e.g., general trivia, weather, sports, "
         "coding, entertainment, personal advice). Leave `sql` empty and write a polite "
         "`reply` clearly stating your limitation: that you can only assist with finance, "
         "GST, invoices, vendors, payments, and InvoiceFlow AI features.\n"
-        f"User prompt: {payload.question}"
+        f"Latest user prompt: {payload.question}"
     )
     route_res = llm.generate_text(route_prompt)
     routed = _parse_route_json(route_res.data)
@@ -139,7 +162,8 @@ def ask_copilot(
         if not reply:
             reply_res = llm.generate_text(
                 "You are InvoiceFlow AI Copilot, strictly limited to finance, GST, invoices, "
-                f"vendors, payments, and InvoiceFlow AI features ({APP_FEATURES_SUMMARY}). "
+                f"vendors, payments, and InvoiceFlow AI features ({APP_FEATURES_SUMMARY}).\n"
+                f"Conversation history:\n{history_text}\n"
                 "Respond directly to this user prompt (or politely explain your limitation "
                 f"if out of scope): {payload.question}"
             )
@@ -169,10 +193,11 @@ def ask_copilot(
         raise HTTPException(status_code=400, detail=f"Query execution error: {exc}") from exc
 
     answer_prompt = (
-        "Answer the user's exact question concisely using ONLY these database rows. "
-        "If rows is empty, clearly state that no matching records were found in the "
-        "database for their question. Convert any _paise amounts to Indian Rupees "
+        "Answer the user's exact question concisely using ONLY these database rows and "
+        "conversation history. If rows is empty, clearly state that no matching records were "
+        "found in the database for their question. Convert any _paise amounts to Indian Rupees "
         "(₹, divide by 100, Indian comma grouping).\n"
+        f"Conversation history:\n{history_text}\n"
         f"Question: {payload.question}\n"
         f"SQL: {safe_sql}\n"
         f"Rows: {json.dumps(rows, default=str)}"
