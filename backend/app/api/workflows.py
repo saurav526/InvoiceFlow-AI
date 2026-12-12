@@ -59,7 +59,7 @@ def list_slabs(
 def create_slab(
     payload: SlabCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> ApprovalSlab:
     """Create a new ₹ amount approval slab."""
     slab = ApprovalSlab(
