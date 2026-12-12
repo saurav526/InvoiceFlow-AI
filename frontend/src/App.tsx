@@ -3,12 +3,15 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AdminPage } from "./pages/AdminPage";
+import { CopilotPage } from "./pages/CopilotPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { GSTR2BPage } from "./pages/GSTR2BPage";
 import { InvoiceDetailPage } from "./pages/InvoiceDetailPage";
 import { InvoicesPage } from "./pages/InvoicesPage";
 import { LoginPage } from "./pages/LoginPage";
+import { PaymentsPage } from "./pages/PaymentsPage";
 import { PurchaseOrdersPage } from "./pages/PurchaseOrdersPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { ReviewQueuePage } from "./pages/ReviewQueuePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { VendorsPage } from "./pages/VendorsPage";
@@ -45,6 +48,9 @@ export const App: React.FC = () => {
             <Route path="vendors" element={<VendorsPage />} />
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
             <Route path="gstr2b" element={<GSTR2BPage />} />
+            <Route path="payments" element={<PaymentsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="copilot" element={<CopilotPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<AdminPage />} />
           </Route>
