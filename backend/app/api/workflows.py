@@ -1,6 +1,6 @@
 """Multi-level ₹ amount slab approval workflow endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -91,7 +91,7 @@ def get_sla_alerts(
         .filter(ApprovalSlab.organization_id == current_user.organization_id)
         .all()
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     alerts: list[dict[str, Any]] = []
     for inv in pending:
         amt = int(inv.total_paise or 0)
@@ -107,7 +107,7 @@ def get_sla_alerts(
         sla_hours = matched_slab.sla_hours if matched_slab else 24
         created = inv.created_at
         if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
+            created = created.replace(tzinfo=UTC)
         breached = now > created + timedelta(hours=sla_hours)
         alerts.append(
             {

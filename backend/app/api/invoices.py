@@ -1,8 +1,8 @@
 """Invoice upload, listing, detail, human review, edit, and retry endpoints."""
 
+import zipfile
 from io import BytesIO
 from pathlib import Path
-import zipfile
 
 from fastapi import (
     APIRouter,
@@ -37,7 +37,7 @@ from app.services.activity import record_user_activity
 from app.services.audit import record_audit_log
 from app.services.billing import check_org_quota, record_usage_event
 from app.services.queue import FastAPIBackgroundQueue
-from app.services.storage import ALLOWED_MIME_TYPES, compute_sha256, save_uploaded_file
+from app.services.storage import compute_sha256, save_uploaded_file
 from app.services.vendor_memory import record_vendor_correction
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])

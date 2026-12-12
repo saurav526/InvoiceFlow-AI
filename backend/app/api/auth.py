@@ -3,8 +3,8 @@
 import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
 import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 

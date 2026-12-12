@@ -92,6 +92,7 @@ def test_prompt_injection_detected_and_blocks_auto_approve() -> None:
 
 def test_security_headers_and_owner_role() -> None:
     from fastapi.testclient import TestClient
+
     from app.main import app
     from app.models.user import UserRole
 

@@ -9,9 +9,7 @@ from app.api.copilot import validate_readonly_tenant_sql
 from app.database import Base, get_db
 from app.main import app
 from app.models import *  # noqa: F401, F403
-from app.models.activity import ApprovalSlab, UserActivityLog
 from app.models.invoice import Invoice, InvoiceStatus
-from app.models.organization import Organization
 
 
 def _make_client() -> tuple[TestClient, sessionmaker[Session]]:
