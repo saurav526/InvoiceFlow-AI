@@ -12,8 +12,10 @@ from app.database import Base
 class UserRole(str, Enum):
     """Supported application user roles."""
 
+    OWNER = "owner"
     ADMIN = "admin"
     ACCOUNTANT = "accountant"
+    APPROVER = "approver"
     VIEWER = "viewer"
 
 
