@@ -48,6 +48,27 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
+  signup: (payload: {
+    email: string;
+    password: string;
+    full_name: string;
+    organization_name: string;
+  }) =>
+    request<{ access_token: string; token_type: string }>("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  logout: () => request<{ status: string }>("/auth/logout", { method: "POST" }),
+
+  googleConfig: () => request<{ enabled: boolean; client_id: string | null }>("/auth/google/config"),
+
+  googleLogin: (id_token: string, organization_name?: string) =>
+    request<{ access_token: string; token_type: string }>("/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ id_token, organization_name }),
+    }),
+
   me: () => request<User>("/auth/me"),
 
   getDashboard: () => request<DashboardAnalytics>("/analytics/dashboard"),
@@ -85,6 +106,54 @@ export const api = {
   listOrgUsers: () => request<any[]>("/admin/users"),
   createOrgUser: (payload: { email: string; password: string; full_name: string; role: string }) =>
     request<any>("/admin/users", { method: "POST", body: JSON.stringify(payload) }),
+  listUserActivity: () => request<any[]>("/admin/activity"),
+
+  listPayables: () => request<any[]>("/payments/pending"),
+  downloadNeftCsv: async (invoice_ids: number[] = []): Promise<void> => {
+    const token = getToken();
+    const resp = await fetch(`${API_BASE}/payments/batch/csv`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ invoice_ids }),
+    });
+    if (!resp.ok) throw new Error("Failed to generate NEFT CSV");
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "neft_rtgs_payment_batch.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  generateUpiBatch: (invoice_ids: number[] = []) =>
+    request<any[]>("/payments/batch/upi", {
+      method: "POST",
+      body: JSON.stringify({ invoice_ids }),
+    }),
+
+  askCopilot: (question: string) =>
+    request<{ answer: string; sql: string; rows: any[]; cost_inr: number }>("/copilot/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+
+  downloadReport: async (report_type: string, format: "csv" | "pdf"): Promise<void> => {
+    const token = getToken();
+    const resp = await fetch(`${API_BASE}/reports/export?report_type=${report_type}&format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) throw new Error("Failed to download report");
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${report_type}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
 
   listInvoices: (params?: { status?: string; search?: string }) => {
     const qs = new URLSearchParams();
