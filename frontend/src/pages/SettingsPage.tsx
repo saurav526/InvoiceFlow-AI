@@ -21,7 +21,7 @@ export const SettingsPage: React.FC = () => {
     return <div className="text-sm text-slate-500">Loading settings...</div>;
   }
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === "owner" || user?.role === "admin";
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
