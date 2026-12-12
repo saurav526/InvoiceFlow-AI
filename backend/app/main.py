@@ -14,11 +14,15 @@ from app.api import (
     billing,
     channels,
     compliance,
+    copilot,
     exports,
     integrations,
     invoices,
+    payments,
     purchase_orders,
+    reports,
     vendors,
+    workflows,
 )
 from app.api import settings as settings_api
 from app.api.deps import require_roles
@@ -66,6 +70,10 @@ app.include_router(analytics.router, prefix=app_settings.api_prefix)
 app.include_router(exports.router, prefix=app_settings.api_prefix)
 app.include_router(integrations.router, prefix=app_settings.api_prefix)
 app.include_router(compliance.router, prefix=app_settings.api_prefix)
+app.include_router(workflows.router, prefix=app_settings.api_prefix)
+app.include_router(payments.router, prefix=app_settings.api_prefix)
+app.include_router(copilot.router, prefix=app_settings.api_prefix)
+app.include_router(reports.router, prefix=app_settings.api_prefix)
 
 
 @app.get("/health")
