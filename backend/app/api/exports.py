@@ -29,12 +29,15 @@ class ExportStatusItem(BaseModel):
 @router.get("", response_model=list[ExportStatusItem])
 def list_exports(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[ExportStatusItem]:
-    """List all invoices with export status."""
+    """List all invoices with export status for the current organization."""
     rows = (
         db.query(Invoice)
-        .filter(Invoice.export_status.isnot(None))
+        .filter(
+            Invoice.organization_id == current_user.organization_id,
+            Invoice.export_status.isnot(None),
+        )
         .order_by(Invoice.updated_at.desc())
         .all()
     )
@@ -55,10 +58,17 @@ def list_exports(
 def download_export_xml(
     invoice_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> FileResponse:
     """Download the generated Tally XML export file."""
-    invoice = db.get(Invoice, invoice_id)
+    invoice = (
+        db.query(Invoice)
+        .filter(
+            Invoice.id == invoice_id,
+            Invoice.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
     if invoice is None or not invoice.export_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export not found")
     path = Path(invoice.export_path)
