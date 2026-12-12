@@ -67,11 +67,13 @@ export const CopilotPage: React.FC = () => {
           <div key={idx} className="bg-white rounded-xl border p-5 shadow-sm space-y-3">
             <div className="text-xs font-semibold text-indigo-600">Q: {item.q}</div>
             <div className="text-sm text-slate-900 whitespace-pre-wrap">{item.answer}</div>
-            <div className="p-3 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto">
-              {item.sql}
-            </div>
+            {item.sql && (
+              <div className="p-3 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto">
+                {item.sql}
+              </div>
+            )}
             <div className="text-xs text-slate-500">
-              {item.rows.length} DB row(s) returned • LLM Cost: ₹{item.cost_inr.toFixed(4)}
+              {item.sql ? `${item.rows.length} DB row(s) returned • ` : ""}LLM Cost: ₹{item.cost_inr.toFixed(4)}
             </div>
           </div>
         ))}
