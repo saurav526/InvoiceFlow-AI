@@ -45,7 +45,7 @@ def get_billing_usage(
 def checkout_subscription(
     payload: CheckoutRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> dict[str, Any]:
     """Upgrade organization plan via Stripe/Razorpay test-mode checkout."""
     return create_test_checkout(
