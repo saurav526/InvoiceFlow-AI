@@ -107,6 +107,7 @@ export const api = {
   createOrgUser: (payload: { email: string; password: string; full_name: string; role: string }) =>
     request<any>("/admin/users", { method: "POST", body: JSON.stringify(payload) }),
   listUserActivity: () => request<any[]>("/admin/activity"),
+  verifyAuditChain: () => request<{ valid: boolean; checked_or_failed_id: number; message: string }>("/audit-logs/verify"),
 
   listPayables: () => request<any[]>("/payments/pending"),
   downloadNeftCsv: async (invoice_ids: number[] = []): Promise<void> => {
