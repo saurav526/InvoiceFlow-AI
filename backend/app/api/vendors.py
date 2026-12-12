@@ -31,7 +31,7 @@ def list_vendors(
 def create_vendor(
     payload: VendorCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Vendor:
     """Create a new vendor with pgvector embedding."""
     gstin = payload.gstin.strip().upper()
@@ -80,7 +80,7 @@ def update_vendor(
     vendor_id: int,
     payload: VendorUpdate,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Vendor:
     """Update vendor attributes."""
     vendor = db.get(Vendor, vendor_id)
@@ -102,7 +102,7 @@ def update_vendor(
 def delete_vendor(
     vendor_id: int,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN)),
+    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> None:
     """Delete a vendor (admin only)."""
     vendor = db.get(Vendor, vendor_id)
