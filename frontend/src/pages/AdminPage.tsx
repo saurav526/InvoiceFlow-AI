@@ -7,12 +7,14 @@ export const AdminPage: React.FC = () => {
   const { user } = useAuth();
   const [orgs, setOrgs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [activity, setActivity] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (user?.role !== "admin") return;
     api.listOrgs().then(setOrgs).catch((e) => setError(e.message));
     api.listOrgUsers().then(setUsers).catch((e) => setError(e.message));
+    api.listUserActivity().then(setActivity).catch(() => {});
   }, [user]);
 
   if (user?.role !== "admin") {
@@ -66,6 +68,23 @@ export const AdminPage: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border p-5 shadow-sm">
+        <h2 className="text-sm font-semibold uppercase text-slate-800 mb-3">
+          User Login & Activity Audit Trail
+        </h2>
+        <div className="space-y-2 text-xs">
+          {activity.map((a) => (
+            <div key={a.id} className="p-2.5 rounded-lg bg-slate-50 flex justify-between">
+              <div>
+                <strong className="uppercase text-indigo-700">{a.event_type}</strong> — {a.email}{" "}
+                {a.ip_address && <span className="text-slate-400">({a.ip_address})</span>}
+              </div>
+              <span className="text-slate-500">{new Date(a.created_at).toLocaleString()}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>
