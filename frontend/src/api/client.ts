@@ -53,6 +53,13 @@ export const api = {
   getDashboard: () => request<DashboardAnalytics>("/analytics/dashboard"),
   getCashFlow: () => request<any>("/analytics/cash-flow"),
   getCostAnalytics: () => request<any>("/analytics/costs"),
+  getActiveLearning: () => request<any>("/analytics/active-learning"),
+  getGSTR2B: () => request<any>("/compliance/gstr2b"),
+  uploadGSTR2B: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<any>("/compliance/gstr2b/upload", { method: "POST", body: form });
+  },
 
   listVendors: () => request<any[]>("/vendors"),
   createVendor: (payload: { name: string; gstin: string; email?: string; category?: string }) =>

@@ -65,6 +65,8 @@ export const VendorsPage: React.FC = () => {
               <th className="py-3 px-4">Vendor</th>
               <th className="py-3 px-4">GSTIN</th>
               <th className="py-3 px-4">Category</th>
+              <th className="py-3 px-4">MSME</th>
+              <th className="py-3 px-4">Risk Score</th>
               <th className="py-3 px-4">Email</th>
             </tr>
           </thead>
@@ -74,6 +76,18 @@ export const VendorsPage: React.FC = () => {
                 <td className="py-3 px-4 font-medium flex items-center gap-2"><Building2 className="h-4 w-4 text-slate-400" />{v.name}</td>
                 <td className="py-3 px-4 font-mono text-xs">{v.gstin}</td>
                 <td className="py-3 px-4 text-slate-600">{v.category || "—"}</td>
+                <td className="py-3 px-4">
+                  {v.is_msme ? (
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">MSME 45d</span>
+                  ) : (
+                    <span className="text-xs text-slate-400">Standard</span>
+                  )}
+                </td>
+                <td className="py-3 px-4">
+                  <span className={`text-xs font-semibold ${(v.risk_score ?? 10) > 50 ? "text-rose-600" : "text-emerald-600"}`}>
+                    {v.risk_score ?? 10}/100
+                  </span>
+                </td>
                 <td className="py-3 px-4 text-slate-600">{v.email || "—"}</td>
               </tr>
             ))}

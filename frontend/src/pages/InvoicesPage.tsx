@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
 import type { InvoiceSummary } from "../types";
+import { formatINR } from "../utils/currency";
 
 const STATUS_OPTIONS = [
   "",
@@ -160,18 +161,16 @@ export const InvoicesPage: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 text-slate-600">{inv.invoice_date || "—"}</td>
                   <td className="py-3 px-4 text-right font-medium text-slate-900">
-                    {inv.total != null
-                      ? `₹${inv.total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
-                      : "—"}
+                    {inv.total_paise != null ? formatINR(inv.total_paise) : "—"}
                   </td>
                   <td className="py-3 px-4">
                     {inv.anomaly_score != null ? (
                       <span
                         className={`text-xs font-semibold ${
-                          inv.anomaly_score > 0.65 ? "text-rose-600" : "text-emerald-600"
+                          Number(inv.anomaly_score) > 0.65 ? "text-rose-600" : "text-emerald-600"
                         }`}
                       >
-                        {inv.anomaly_score.toFixed(2)}
+                        {Number(inv.anomaly_score).toFixed(2)}
                       </span>
                     ) : (
                       "—"

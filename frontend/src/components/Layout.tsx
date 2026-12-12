@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Building2, ClipboardList, Shield } from "lucide-react";
+import { Building2, ClipboardList, FileSpreadsheet, Shield } from "lucide-react";
 import {
   AlertCircle,
   FileText,
@@ -17,6 +17,7 @@ const navItems = [
   { to: "/review-queue", label: "Review Queue", icon: AlertCircle, end: false },
   { to: "/vendors", label: "Vendors", icon: Building2, end: false },
   { to: "/purchase-orders", label: "POs & GRNs", icon: ClipboardList, end: false },
+  { to: "/gstr2b", label: "GSTR-2B", icon: FileSpreadsheet, end: false },
   { to: "/settings", label: "Settings", icon: Settings, end: false },
   { to: "/admin", label: "Admin", icon: Shield, end: false },
 ];

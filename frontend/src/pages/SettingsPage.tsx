@@ -32,7 +32,7 @@ export const SettingsPage: React.FC = () => {
         confidence_threshold: settings.confidence_threshold,
         anomaly_threshold: settings.anomaly_threshold,
         auto_approve_enabled: settings.auto_approve_enabled,
-        max_auto_approve_amount: settings.max_auto_approve_amount,
+        max_auto_approve_paise: settings.max_auto_approve_paise,
       });
       setSettings(updated);
       setSaved(true);
@@ -110,16 +110,16 @@ export const SettingsPage: React.FC = () => {
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
-            Max Auto-Approve Amount (INR)
+            Max Auto-Approve Amount (Paise — ₹{(settings.max_auto_approve_paise / 100).toLocaleString("en-IN")})
           </label>
           <input
             type="number"
             disabled={!isAdmin}
-            value={settings.max_auto_approve_amount}
+            value={settings.max_auto_approve_paise}
             onChange={(e) =>
               setSettings({
                 ...settings,
-                max_auto_approve_amount: parseFloat(e.target.value) || 0,
+                max_auto_approve_paise: parseInt(e.target.value, 10) || 0,
               })
             }
             className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"

@@ -28,7 +28,8 @@ export interface InvoiceSummary {
   invoice_date: string | null;
   due_date: string | null;
   currency: string;
-  total: number | null;
+  total_paise: number | null;
+  inr_total_paise: number | null;
   anomaly_score: number | null;
   export_status: string | null;
   created_at: string;
@@ -54,6 +55,8 @@ export interface AuditLog {
   latency_ms: number;
   token_count: number;
   cost_usd: number;
+  cost_inr?: number;
+  model_name?: string | null;
   status: string;
   created_at: string;
 }
@@ -77,10 +80,17 @@ export interface InvoiceDetail extends InvoiceSummary {
   file_hash: string;
   mime_type: string;
   po_number: string | null;
-  subtotal: number | null;
-  cgst: number | null;
-  sgst: number | null;
-  igst: number | null;
+  buyer_gstin?: string | null;
+  place_of_supply?: string | null;
+  subtotal_paise: number | null;
+  cgst_paise: number | null;
+  sgst_paise: number | null;
+  igst_paise: number | null;
+  cess_paise?: number | null;
+  tcs_paise?: number | null;
+  round_off_paise?: number | null;
+  bank_details?: { account_number?: string; ifsc?: string; upi_id?: string } | null;
+  irn?: string | null;
   extracted_data: {
     confidences?: Record<string, number>;
     [key: string]: unknown;
@@ -100,13 +110,14 @@ export interface SystemSettings {
   confidence_threshold: number;
   anomaly_threshold: number;
   auto_approve_enabled: boolean;
-  max_auto_approve_amount: number;
+  max_auto_approve_paise: number;
+  po_tolerance_pct: number;
   updated_at: string;
 }
 
 export interface VendorSpendItem {
   vendor_name: string;
-  total_spend: number;
+  total_spend_paise: number;
   invoice_count: number;
 }
 
@@ -118,7 +129,10 @@ export interface DashboardAnalytics {
   rejected_count: number;
   auto_approval_rate: number;
   hours_saved_estimate: number;
+  inr_saved_estimate_paise: number;
   errors_caught: number;
-  total_spend: number;
+  total_spend_paise: number;
+  itc_at_risk_paise?: number;
+  upcoming_payables_paise?: number;
   spend_by_vendor: VendorSpendItem[];
 }

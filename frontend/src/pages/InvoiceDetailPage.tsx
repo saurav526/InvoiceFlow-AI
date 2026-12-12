@@ -13,6 +13,7 @@ import { api } from "../api/client";
 import { StatusBadge } from "../components/StatusBadge";
 import { useAuth } from "../context/AuthContext";
 import type { InvoiceDetail } from "../types";
+import { formatINR } from "../utils/currency";
 
 function confidenceColor(score?: number): string {
   if (score == null) return "bg-slate-100 text-slate-600";
@@ -28,6 +29,7 @@ export const InvoiceDetailPage: React.FC = () => {
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState<Record<string, string | number>>({});
+  const [activeField, setActiveField] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
@@ -39,11 +41,11 @@ export const InvoiceDetailPage: React.FC = () => {
       vendor_gstin: detail.vendor_gstin || "",
       invoice_number: detail.invoice_number || "",
       invoice_date: detail.invoice_date || "",
-      subtotal: detail.subtotal ?? 0,
-      cgst: detail.cgst ?? 0,
-      sgst: detail.sgst ?? 0,
-      igst: detail.igst ?? 0,
-      total: detail.total ?? 0,
+      subtotal_paise: detail.subtotal_paise ?? 0,
+      cgst_paise: detail.cgst_paise ?? 0,
+      sgst_paise: detail.sgst_paise ?? 0,
+      igst_paise: detail.igst_paise ?? 0,
+      total_paise: detail.total_paise ?? 0,
     });
   };
 
@@ -98,11 +100,11 @@ export const InvoiceDetailPage: React.FC = () => {
     try {
       const updated = await api.editInvoice(invoice.id, {
         ...editForm,
-        subtotal: Number(editForm.subtotal),
-        cgst: Number(editForm.cgst),
-        sgst: Number(editForm.sgst),
-        igst: Number(editForm.igst),
-        total: Number(editForm.total),
+        subtotal_paise: Number(editForm.subtotal_paise),
+        cgst_paise: Number(editForm.cgst_paise),
+        sgst_paise: Number(editForm.sgst_paise),
+        igst_paise: Number(editForm.igst_paise),
+        total_paise: Number(editForm.total_paise),
       });
       setInvoice(updated);
       setEditing(false);
@@ -191,11 +193,28 @@ export const InvoiceDetailPage: React.FC = () => {
             invoice.mime_type === "application/pdf" ? (
               <iframe src={fileUrl} title="Invoice PDF" className="w-full flex-1 rounded-lg border" />
             ) : (
-              <img
-                src={fileUrl}
-                alt="Invoice"
-                className="w-full flex-1 object-contain rounded-lg border bg-slate-50"
-              />
+              <div className="relative w-full flex-1 rounded-lg border bg-slate-50 overflow-hidden">
+                <img
+                  src={fileUrl}
+                  alt="Invoice"
+                  className="w-full h-full object-contain"
+                />
+                {((invoice.extracted_data?.bounding_boxes as any[]) || [])
+                  .filter((b) => !activeField || b.field_name === activeField)
+                  .map((b, idx) => (
+                    <div
+                      key={idx}
+                      title={b.field_name}
+                      className="absolute border-2 border-indigo-500 bg-indigo-500/15 pointer-events-none rounded"
+                      style={{
+                        left: `${b.x * 100}%`,
+                        top: `${b.y * 100}%`,
+                        width: `${b.width * 100}%`,
+                        height: `${b.height * 100}%`,
+                      }}
+                    />
+                  ))}
+              </div>
             )
           ) : (
             <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
@@ -229,15 +248,20 @@ export const InvoiceDetailPage: React.FC = () => {
                 { key: "vendor_gstin", label: "Vendor GSTIN", val: invoice.vendor_gstin },
                 { key: "invoice_number", label: "Invoice #", val: invoice.invoice_number },
                 { key: "invoice_date", label: "Invoice Date", val: invoice.invoice_date },
-                { key: "subtotal", label: "Subtotal", val: invoice.subtotal },
-                { key: "cgst", label: "CGST", val: invoice.cgst },
-                { key: "sgst", label: "SGST", val: invoice.sgst },
-                { key: "igst", label: "IGST", val: invoice.igst },
-                { key: "total", label: "Total (INR)", val: invoice.total },
+                { key: "subtotal_paise", label: "Subtotal", val: formatINR(invoice.subtotal_paise) },
+                { key: "cgst_paise", label: "CGST", val: formatINR(invoice.cgst_paise) },
+                { key: "sgst_paise", label: "SGST", val: formatINR(invoice.sgst_paise) },
+                { key: "igst_paise", label: "IGST", val: formatINR(invoice.igst_paise) },
+                { key: "total_paise", label: "Total (INR)", val: formatINR(invoice.total_paise) },
               ].map((f) => {
                 const conf = confidences[f.key];
                 return (
-                  <div key={f.key} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                  <div
+                    key={f.key}
+                    onMouseEnter={() => setActiveField(f.key.replace("_paise", ""))}
+                    onMouseLeave={() => setActiveField(null)}
+                    className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 hover:border-indigo-300 transition"
+                  >
                     <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
                       <span>{f.label}</span>
                       {conf != null && (
@@ -310,7 +334,7 @@ export const InvoiceDetailPage: React.FC = () => {
             {invoice.anomaly_score != null && (
               <div className="pt-2 border-t border-slate-100 text-xs">
                 <div className="font-semibold text-slate-800">
-                  Anomaly Score: {invoice.anomaly_score.toFixed(2)}
+                  Anomaly Score: {Number(invoice.anomaly_score).toFixed(2)}
                 </div>
                 <p className="text-slate-600 mt-0.5">{invoice.anomaly_explanation}</p>
               </div>
@@ -328,6 +352,45 @@ export const InvoiceDetailPage: React.FC = () => {
             )}
           </div>
 
+          {/* India GST, TDS, MSME & 3-Way Compliance */}
+          {(invoice as any).compliance_results && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-2 text-xs">
+              <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+                GST, TDS & Compliance
+              </h2>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2 rounded bg-slate-50">
+                  <span className="text-slate-500">GSTR-2B Status: </span>
+                  <strong className="uppercase">{(invoice as any).gstr2b_status}</strong>
+                </div>
+                <div className="p-2 rounded bg-slate-50">
+                  <span className="text-slate-500">ITC Eligibility: </span>
+                  <strong>
+                    {(invoice as any).compliance_results.itc_eligible ? "Eligible" : "Blocked 17(5)"}
+                  </strong>
+                </div>
+                <div className="p-2 rounded bg-slate-50">
+                  <span className="text-slate-500">TDS ({(invoice as any).tds_section || "NONE"}): </span>
+                  <strong>{formatINR((invoice as any).tds_amount_paise || 0)}</strong>
+                </div>
+                <div className="p-2 rounded bg-slate-50">
+                  <span className="text-slate-500">Net Payable: </span>
+                  <strong>{formatINR((invoice as any).net_payable_paise ?? invoice.total_paise)}</strong>
+                </div>
+              </div>
+              {(invoice as any).compliance_results?.bank_fraud_alert && (
+                <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                  {(invoice as any).compliance_results.bank_fraud_message}
+                </div>
+              )}
+              {(invoice as any).compliance_results?.msme?.alert && (
+                <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                  {(invoice as any).compliance_results.msme.alert}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Agent Trace Timeline */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
             <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide mb-3">
@@ -342,8 +405,8 @@ export const InvoiceDetailPage: React.FC = () => {
                   <div className="flex items-center justify-between font-semibold text-slate-800">
                     <span className="uppercase">{log.node_name}</span>
                     <span className="text-slate-500 font-normal">
-                      {log.latency_ms.toFixed(0)} ms • {log.token_count} tok • $
-                      {log.cost_usd.toFixed(5)}
+                      {log.latency_ms} ms • {log.token_count} tok • ₹
+                      {Number(log.cost_inr ?? 0).toFixed(4)}
                     </span>
                   </div>
                   {log.outputs && (

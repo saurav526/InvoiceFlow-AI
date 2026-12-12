@@ -4,6 +4,7 @@ import { Layout } from "./components/Layout";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AdminPage } from "./pages/AdminPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { GSTR2BPage } from "./pages/GSTR2BPage";
 import { InvoiceDetailPage } from "./pages/InvoiceDetailPage";
 import { InvoicesPage } from "./pages/InvoicesPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -43,6 +44,7 @@ export const App: React.FC = () => {
             <Route path="review-queue" element={<ReviewQueuePage />} />
             <Route path="vendors" element={<VendorsPage />} />
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
+            <Route path="gstr2b" element={<GSTR2BPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<AdminPage />} />
           </Route>
