@@ -12,6 +12,7 @@ from app.agents.state import InvoiceGraphState
 from app.core.currency import convert_to_inr_paise, to_paise
 from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.vendor import Vendor
+from app.security.encryption import encrypt_field
 from app.services.audit import record_audit_log
 from app.services.embeddings import compute_text_embedding
 from app.services.llm import (
@@ -114,6 +115,10 @@ def run_extraction_node(
         else convert_to_inr_paise(Decimal(str(extracted.total)), ex_rate)
     )
     invoice.bank_details = extracted.bank_details.model_dump() if extracted.bank_details else None
+    if invoice.bank_details:
+        import json as _json
+
+        invoice.bank_details_enc = encrypt_field(_json.dumps(invoice.bank_details))
     invoice.irn = extracted.irn.strip() if extracted.irn else None
     invoice.qr_present = bool(extracted.qr_present)
 
