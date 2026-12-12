@@ -1,8 +1,8 @@
 """Usage metering and configurable ₹ Razorpay test-mode subscription management."""
 
-from datetime import datetime, timezone
-from typing import Any
 import uuid
+from datetime import UTC, datetime
+from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
@@ -57,7 +57,7 @@ def get_or_create_default_org(db: Session) -> Organization:
 
 def get_monthly_usage_count(db: Session, organization_id: int) -> int:
     """Count invoice_processed events in the current calendar month for an organization."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     total = (
         db.query(func.coalesce(func.sum(UsageEvent.quantity), 0))
@@ -135,7 +135,7 @@ def create_test_checkout(
     org.subscription_status = "active_test_mode"
 
     pay_ref = f"rzp_test_{uuid.uuid4().hex[:10]}"
-    inv_num = f"IF-BILL-{datetime.now(timezone.utc).strftime('%Y%m')}-{uuid.uuid4().hex[:6].upper()}"
+    inv_num = f"IF-BILL-{datetime.now(UTC).strftime('%Y%m')}-{uuid.uuid4().hex[:6].upper()}"
     bill_inv = BillingInvoice(
         organization_id=org.id,
         invoice_number=inv_num,

@@ -1,8 +1,8 @@
 """Self-hosted Langfuse HTTP trace emitter for agent pipeline observability."""
 
-from datetime import datetime, timezone
-from typing import Any
 import uuid
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -24,7 +24,7 @@ def emit_langfuse_trace(
             {
                 "id": str(uuid.uuid4()),
                 "type": "trace-create",
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "body": {
                     "id": f"invoiceflow-inv-{invoice_id}",
                     "name": "invoice_pipeline",

@@ -2,8 +2,8 @@
 
 import base64
 import email
-from email.header import decode_header
 import imaplib
+from email.header import decode_header
 from typing import Any
 
 from sqlalchemy.orm import Session

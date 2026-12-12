@@ -1,6 +1,6 @@
 """Shared Indian Rupee (INR) paise-exact arithmetic and formatting utilities."""
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 
 def to_paise(amount: Decimal | int | str | None) -> int:

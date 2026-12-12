@@ -1,9 +1,9 @@
 """Fallback OCR service (pypdf text layer + optional Tesseract CLI)."""
 
-from io import BytesIO
 import shutil
 import subprocess
 import tempfile
+from io import BytesIO
 from pathlib import Path
 
 from pypdf import PdfReader

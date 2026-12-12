@@ -1,8 +1,8 @@
 """Provider-agnostic LLM wrapper driven by .env (no fake/demo fallbacks)."""
 
 import base64
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from typing import Any, Generic, Protocol, TypeVar
 
 import httpx

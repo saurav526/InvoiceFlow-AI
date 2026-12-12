@@ -1,7 +1,7 @@
 """Notification service for Slack webhook, SMTP email, and WhatsApp Business alerts."""
 
-from email.message import EmailMessage
 import smtplib
+from email.message import EmailMessage
 from typing import Any
 
 import httpx

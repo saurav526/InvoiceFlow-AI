@@ -1,9 +1,9 @@
 """Node 2: Vision-capable LLM structured extraction agent."""
 
+import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-import time
 from typing import Any
 
 from sqlalchemy.orm import Session
