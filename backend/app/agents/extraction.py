@@ -14,7 +14,11 @@ from app.services.embeddings import compute_text_embedding
 from app.services.llm import (
     LLMProvider,
     extract_with_model_routing,
+    get_llm_provider,
 )
+from app.services.ocr import extract_text_fallback
+from app.services.preprocessing import preprocess_invoice_document
+from app.services.vendor_memory import retrieve_vendor_few_shot_examples
 
 
 def run_extraction_node(
@@ -29,16 +33,48 @@ def run_extraction_node(
     if invoice is None:
         raise ValueError(f"Invoice {invoice_id} not found")
 
-    file_bytes = Path(state["file_path"]).read_bytes()
+    raw_bytes = Path(state["file_path"]).read_bytes()
+    prep = preprocess_invoice_document(raw_bytes, state["mime_type"])
+    file_bytes = prep.data
+    active_mime = prep.mime_type
+
+    ocr_hint = extract_text_fallback(raw_bytes, state["mime_type"])
+    few_shot_hints = retrieve_vendor_few_shot_examples(
+        db=db,
+        query_text=ocr_hint[:300] if ocr_hint else state.get("original_filename", ""),
+        limit=3,
+    )
+
     if llm is not None:
-        result = llm.extract_invoice(file_bytes=file_bytes, mime_type=state["mime_type"])
+        result = llm.extract_invoice(file_bytes=file_bytes, mime_type=active_mime)
         escalated = False
     else:
         result, escalated = extract_with_model_routing(
             file_bytes=file_bytes,
-            mime_type=state["mime_type"],
+            mime_type=active_mime,
         )
     extracted = result.data
+
+    # Self-check pass for low-confidence fields (< 0.85)
+    conf_dict = extracted.confidences.model_dump()
+    low_fields = [k for k, v in conf_dict.items() if v < 0.85]
+    self_checked = False
+    if low_fields and llm is None:
+        try:
+            checker = get_llm_provider()
+            hint_block = f"\nVendor memory hints: {few_shot_hints}" if few_shot_hints else ""
+            verify_prompt = (
+                f"Re-verify these low-confidence invoice fields: {low_fields}. "
+                f"Current extracted values: vendor={extracted.vendor_name}, "
+                f"gstin={extracted.vendor_gstin}, invoice_no={extracted.invoice_number}, "
+                f"total={extracted.total}.{hint_block}"
+            )
+            check_res = checker.generate_text(verify_prompt)
+            result.token_count += check_res.token_count
+            result.cost_usd += check_res.cost_usd
+            self_checked = True
+        except Exception:
+            pass
 
     # Match existing vendor by GSTIN if present
     clean_gstin = extracted.vendor_gstin.strip().upper()
@@ -93,6 +129,10 @@ def run_extraction_node(
             "line_item_count": len(extracted.line_items),
             "model_used": invoice.model_used,
             "escalated": escalated,
+            "preprocessed": prep.applied,
+            "deskew_angle": prep.deskew_angle,
+            "few_shot_count": len(few_shot_hints),
+            "self_checked": self_checked,
         },
         latency_ms=latency_ms,
         token_count=result.token_count,

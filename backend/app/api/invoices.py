@@ -32,6 +32,7 @@ from app.schemas.invoice import (
 from app.services.audit import record_audit_log
 from app.services.queue import FastAPIBackgroundQueue
 from app.services.storage import ALLOWED_MIME_TYPES, compute_sha256, save_uploaded_file
+from app.services.vendor_memory import record_vendor_correction
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
 
@@ -225,6 +226,17 @@ def edit_invoice(
     updates = payload.model_dump(exclude_unset=True)
     extracted = dict(invoice.extracted_data or {})
     for key, val in updates.items():
+        old_val = getattr(invoice, key, None)
+        if val is not None and str(old_val) != str(val):
+            record_vendor_correction(
+                db=db,
+                invoice_id=invoice.id,
+                vendor_id=invoice.vendor_id,
+                vendor_gstin=invoice.vendor_gstin,
+                field_name=key,
+                original_value=str(old_val) if old_val is not None else None,
+                corrected_value=str(val),
+            )
         setattr(invoice, key, val)
         extracted[key] = val
     invoice.extracted_data = extracted

@@ -6,6 +6,7 @@ from app.models.purchase_order import PurchaseOrder
 from app.models.settings import SystemSettings
 from app.models.user import User, UserRole
 from app.models.vendor import Vendor
+from app.models.vendor_correction import VendorCorrection
 
 __all__ = [
     "AuditLog",
@@ -17,4 +18,5 @@ __all__ = [
     "User",
     "UserRole",
     "Vendor",
+    "VendorCorrection",
 ]
