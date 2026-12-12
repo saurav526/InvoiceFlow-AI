@@ -11,6 +11,7 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -32,6 +33,7 @@ from app.schemas.invoice import (
     InvoiceSummary,
 )
 from app.security.file_guard import validate_uploaded_file
+from app.services.activity import record_user_activity
 from app.services.audit import record_audit_log
 from app.services.billing import check_org_quota, record_usage_event
 from app.services.queue import FastAPIBackgroundQueue
@@ -227,6 +229,7 @@ def get_invoice_file(
 @router.post("/{invoice_id}/approve", response_model=InvoiceDetail)
 def approve_invoice(
     invoice_id: int,
+    request: Request,
     payload: DecisionActionRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
@@ -259,6 +262,15 @@ def approve_invoice(
         outputs={"comment": comment},
         latency_ms=0.0,
     )
+    record_user_activity(
+        db=db,
+        email=current_user.email,
+        event_type="invoice_approve",
+        user_id=current_user.id,
+        organization_id=current_user.organization_id,
+        request=request,
+        details={"invoice_id": invoice.id, "invoice_number": invoice.invoice_number},
+    )
     export_invoice_record(db=db, invoice=invoice)
     db.refresh(invoice)
     return get_invoice_detail(invoice_id=invoice.id, db=db, current_user=current_user)
@@ -267,6 +279,7 @@ def approve_invoice(
 @router.post("/{invoice_id}/reject", response_model=InvoiceDetail)
 def reject_invoice(
     invoice_id: int,
+    request: Request,
     payload: DecisionActionRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
@@ -298,6 +311,15 @@ def reject_invoice(
         inputs={"reviewer": current_user.email, "action": "reject"},
         outputs={"comment": comment},
         latency_ms=0.0,
+    )
+    record_user_activity(
+        db=db,
+        email=current_user.email,
+        event_type="invoice_reject",
+        user_id=current_user.id,
+        organization_id=current_user.organization_id,
+        request=request,
+        details={"invoice_id": invoice.id, "invoice_number": invoice.invoice_number},
     )
     return get_invoice_detail(invoice_id=invoice.id, db=db, current_user=current_user)
 
