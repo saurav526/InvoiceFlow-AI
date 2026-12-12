@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -27,6 +27,7 @@ class Vendor(Base):
     is_msme: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     udyam_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
     bank_account_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bank_account_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     bank_ifsc: Mapped[str | None] = mapped_column(String(16), nullable=True)
     upi_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     risk_score: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
