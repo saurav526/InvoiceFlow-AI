@@ -14,6 +14,7 @@ from app.api import (
     billing,
     channels,
     exports,
+    integrations,
     invoices,
     purchase_orders,
     vendors,
@@ -62,6 +63,7 @@ app.include_router(billing.router, prefix=app_settings.api_prefix)
 app.include_router(admin.router, prefix=app_settings.api_prefix)
 app.include_router(analytics.router, prefix=app_settings.api_prefix)
 app.include_router(exports.router, prefix=app_settings.api_prefix)
+app.include_router(integrations.router, prefix=app_settings.api_prefix)
 
 
 @app.get("/health")
