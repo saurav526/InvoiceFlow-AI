@@ -69,7 +69,7 @@ def signup(
         email=payload.email,
         hashed_password=hash_password(payload.password),
         full_name=payload.full_name.strip(),
-        role=UserRole.ADMIN.value,
+        role=UserRole.OWNER.value,
     )
     db.add(user)
     db.commit()
@@ -208,7 +208,7 @@ def google_signin(
             email=email,
             hashed_password=hash_password(info.get("sub", email) + "_google_oauth"),
             full_name=str(info.get("name") or email),
-            role=UserRole.ADMIN.value,
+            role=UserRole.OWNER.value,
         )
         db.add(user)
         db.commit()
