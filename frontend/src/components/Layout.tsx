@@ -1,12 +1,18 @@
 import React from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Building2, ClipboardList, FileSpreadsheet, Shield } from "lucide-react";
 import {
   AlertCircle,
+  Banknote,
+  BarChart3,
+  Building2,
+  ClipboardList,
+  FileSpreadsheet,
   FileText,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Settings,
+  Shield,
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -18,6 +24,9 @@ const navItems = [
   { to: "/vendors", label: "Vendors", icon: Building2, end: false },
   { to: "/purchase-orders", label: "POs & GRNs", icon: ClipboardList, end: false },
   { to: "/gstr2b", label: "GSTR-2B", icon: FileSpreadsheet, end: false },
+  { to: "/payments", label: "Payments", icon: Banknote, end: false },
+  { to: "/reports", label: "Reports", icon: BarChart3, end: false },
+  { to: "/copilot", label: "Chat Copilot", icon: MessageSquare, end: false },
   { to: "/settings", label: "Settings", icon: Settings, end: false },
   { to: "/admin", label: "Admin", icon: Shield, end: false },
 ];
