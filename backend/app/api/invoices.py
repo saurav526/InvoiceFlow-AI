@@ -48,7 +48,7 @@ async def upload_invoice(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Upload a PDF/PNG/JPG invoice and enqueue it for agentic processing."""
     check_org_quota(db, current_user.organization_id)
@@ -109,7 +109,7 @@ async def upload_invoice_zip(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> list[Invoice]:
     """Bulk upload a ZIP archive containing PDF/PNG/JPG invoices."""
     raw_zip = await file.read()
@@ -232,7 +232,9 @@ def approve_invoice(
     request: Request,
     payload: DecisionActionRequest | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(
+        require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.APPROVER)
+    ),
 ) -> Invoice:
     """Approve an invoice in review and trigger export to the accounting connector."""
     invoice = (
@@ -282,7 +284,9 @@ def reject_invoice(
     request: Request,
     payload: DecisionActionRequest | None = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(
+        require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT, UserRole.APPROVER)
+    ),
 ) -> Invoice:
     """Reject an invoice and record reviewer rationale."""
     invoice = (
@@ -329,7 +333,7 @@ def edit_invoice(
     invoice_id: int,
     payload: InvoiceEditRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Apply human corrections to extracted invoice fields and re-run validation."""
     invoice = (
@@ -378,7 +382,7 @@ def retry_invoice(
     invoice_id: int,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> Invoice:
     """Retry processing for a failed or stalled invoice."""
     invoice = (
