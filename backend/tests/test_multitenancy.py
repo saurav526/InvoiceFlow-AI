@@ -114,6 +114,9 @@ def test_usage_metering_and_plan_upgrade(db_session: Session) -> None:
     except Exception as exc:
         assert "402" in str(getattr(exc, "status_code", ""))
 
-    checkout = create_test_checkout(db_session, 10, plan="pro", provider="razorpay")
+    checkout = create_test_checkout(db_session, 10, plan="growth", provider="razorpay")
     assert checkout["monthly_invoice_limit"] == 1000
+    assert checkout["gst_rate_pct"] == 18.0
+    assert checkout["gst_amount_paise"] == 89982
+    assert checkout["total_paise"] == 589882
     check_org_quota(db_session, 10)
