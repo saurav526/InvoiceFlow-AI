@@ -4,9 +4,11 @@ import {
   Check,
   Download,
   Edit3,
+  Languages,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -31,11 +33,31 @@ export const InvoiceDetailPage: React.FC = () => {
   const [editForm, setEditForm] = useState<Record<string, string | number>>({});
   const [activeField, setActiveField] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState<{ english: string; hindi: string } | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summaryLang, setSummaryLang] = useState<"both" | "en" | "hi">("both");
+
+  const loadSummary = async (invoiceId: number) => {
+    setSummaryLoading(true);
+    setSummaryError(null);
+    try {
+      const res = await api.getInvoiceSummary(invoiceId);
+      setSummary(res);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : "Failed to generate AI summary");
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
 
   const load = async () => {
     if (!id) return;
     const detail = await api.getInvoice(Number(id));
     setInvoice(detail);
+    if (detail.status !== "received" && detail.status !== "processing") {
+      loadSummary(detail.id);
+    }
     setEditForm({
       vendor_name: detail.vendor_name || "",
       vendor_gstin: detail.vendor_gstin || "",
@@ -395,32 +417,92 @@ export const InvoiceDetailPage: React.FC = () => {
             </div>
           )}
 
-          {/* Agent Trace Timeline */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide mb-3">
-              Agent Execution Trace
-            </h2>
-            <div className="space-y-3">
-              {invoice.audit_logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs"
-                >
-                  <div className="flex items-center justify-between font-semibold text-slate-800">
-                    <span className="uppercase">{log.node_name}</span>
-                    <span className="text-slate-500 font-normal">
-                      {log.latency_ms} ms • {log.token_count} tok • ₹
-                      {Number(log.cost_inr ?? 0).toFixed(4)}
-                    </span>
-                  </div>
-                  {log.outputs && (
-                    <pre className="mt-1.5 text-[11px] text-slate-600 overflow-x-auto">
-                      {JSON.stringify(log.outputs, null, 2)}
-                    </pre>
-                  )}
+          {/* AI Bilingual Invoice Summary (English & Hindi) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-indigo-600" />
+                <h2 className="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+                  AI Invoice Summary (English &amp; हिंदी)
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                  {(
+                    [
+                      { key: "both", label: "Both" },
+                      { key: "en", label: "English" },
+                      { key: "hi", label: "हिंदी" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setSummaryLang(tab.key)}
+                      className={`px-2.5 py-1 rounded-md font-medium transition ${
+                        summaryLang === tab.key
+                          ? "bg-white text-indigo-600 shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => loadSummary(invoice.id)}
+                  disabled={summaryLoading}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${summaryLoading ? "animate-spin" : ""}`} />
+                  {summaryLoading ? "Generating..." : "Regenerate"}
+                </button>
+              </div>
             </div>
+
+            {summaryError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {summaryError}
+              </div>
+            )}
+
+            {summaryLoading && !summary ? (
+              <div className="space-y-2 animate-pulse">
+                <div className="h-3 bg-slate-200 rounded w-3/4" />
+                <div className="h-3 bg-slate-200 rounded w-full" />
+                <div className="h-3 bg-slate-200 rounded w-5/6" />
+              </div>
+            ) : summary ? (
+              <div className="space-y-3">
+                {(summaryLang === "both" || summaryLang === "en") && summary.english && (
+                  <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
+                      <Languages className="h-3.5 w-3.5" />
+                      English Summary
+                    </div>
+                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                      {summary.english}
+                    </p>
+                  </div>
+                )}
+                {(summaryLang === "both" || summaryLang === "hi") && summary.hindi && (
+                  <div className="p-3.5 rounded-lg bg-amber-50/50 border border-amber-200/80 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+                      <Languages className="h-3.5 w-3.5" />
+                      हिंदी सारांश (Hindi Summary)
+                    </div>
+                    <p className="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                      {summary.hindi}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500">
+                Click <strong>Regenerate</strong> to generate an English &amp; Hindi AI summary of this invoice.
+              </div>
+            )}
           </div>
         </div>
       </div>
