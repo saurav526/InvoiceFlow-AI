@@ -1,3 +1,37 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  .dark main h1,
+  .dark main h2,
+  .dark main h3 {
+    color: #f8fafc;
+  }
+
+  .dark main .bg-white {
+    background-color: #0f172a;
+    border-color: #1e293b;
+    color: #e2e8f0;
+  }
+
+  .dark main .bg-slate-50 {
+    background-color: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
+  }
+
+  .dark main .text-slate-900 {
+    color: #f8fafc;
+  }
+
+  .dark main .text-slate-800,
+  .dark main .text-slate-700 {
+    color: #cbd5e1;
+  }
+
+  .dark main .text-slate-600,
+  .dark main .text-slate-500 {
+    color: #94a3b8;
+  }
+}
