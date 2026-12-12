@@ -8,16 +8,19 @@ export const AdminPage: React.FC = () => {
   const [orgs, setOrgs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [activity, setActivity] = useState<any[]>([]);
+  const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isAdmin = user?.role === "owner" || user?.role === "admin";
+
   useEffect(() => {
-    if (user?.role !== "admin") return;
+    if (!isAdmin) return;
     api.listOrgs().then(setOrgs).catch((e) => setError(e.message));
     api.listOrgUsers().then(setUsers).catch((e) => setError(e.message));
     api.listUserActivity().then(setActivity).catch(() => {});
-  }, [user]);
+  }, [isAdmin]);
 
-  if (user?.role !== "admin") {
+  if (!isAdmin) {
     return (
       <div className="bg-white rounded-xl border p-8 text-center text-sm text-slate-500">
         Admin role required to view organization and user management.
@@ -27,13 +30,29 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2">
-        <Shield className="h-6 w-6 text-indigo-600" />
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Tenant & User Admin</h1>
-          <p className="text-sm text-slate-500">Multi-tenant organizations and RBAC user directory</p>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Shield className="h-6 w-6 text-indigo-600" />
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Tenant & User Admin</h1>
+            <p className="text-sm text-slate-500">Multi-tenant organizations and RBAC user directory</p>
+          </div>
         </div>
+        <button
+          onClick={async () => {
+            const res = await api.verifyAuditChain();
+            setVerifyMsg(res.message);
+          }}
+          className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold"
+        >
+          Verify Audit Hash Chain
+        </button>
       </div>
+      {verifyMsg && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+          {verifyMsg}
+        </div>
+      )}
 
       {error && <div className="text-xs text-rose-600">{error}</div>}
 
