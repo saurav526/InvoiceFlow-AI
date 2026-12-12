@@ -94,6 +94,8 @@ export const api = {
   createGoodsReceipt: (payload: { grn_number: string; po_id: number; received_amount: number; received_date: string }) =>
     request<any>("/goods-receipts", { method: "POST", body: JSON.stringify(payload) }),
 
+  getBillingPlans: () => request<any[]>("/billing/plans"),
+  getBillingInvoices: () => request<any[]>("/billing/invoices"),
   getBillingUsage: () => request<any>("/billing/usage"),
   checkoutPlan: (plan: string, provider = "razorpay") =>
     request<any>("/billing/checkout", { method: "POST", body: JSON.stringify({ plan, provider }) }),
