@@ -72,7 +72,11 @@ export const InvoiceDetailPage: React.FC = () => {
     return <div className="text-sm text-slate-500">Loading invoice detail...</div>;
   }
 
-  const canAct = user?.role === "admin" || user?.role === "accountant";
+  const canAct =
+    user?.role === "owner" ||
+    user?.role === "admin" ||
+    user?.role === "accountant" ||
+    user?.role === "approver";
   const confidences = invoice.extracted_data?.confidences || {};
 
   const handleApprove = async () => {
