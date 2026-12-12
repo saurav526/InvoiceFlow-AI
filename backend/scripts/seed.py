@@ -1,7 +1,8 @@
 """Seed demo orgs, users, Indian GST vendors, POs, GRNs, settings, and sample invoices."""
 
-import sys
+from decimal import Decimal
 from pathlib import Path
+import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -129,10 +130,10 @@ def seed() -> None:
         for i in range(1, 11):
             fhash = f"seed_hist_{i}"
             if db.query(Invoice).filter(Invoice.file_hash == fhash).first() is None:
-                sub = 18000.0 + (i * 500.0)
-                cgst = round(sub * 0.09, 2)
-                sgst = round(sub * 0.09, 2)
-                tot = round(sub + cgst + sgst, 2)
+                sub_paise = (18000 + (i * 500)) * 100
+                cgst_paise = (sub_paise * 9) // 100
+                sgst_paise = (sub_paise * 9) // 100
+                tot_paise = sub_paise + cgst_paise + sgst_paise
                 inv = Invoice(
                     organization_id=1,
                     original_filename=f"zoho_hist_{i}.pdf",
@@ -147,24 +148,26 @@ def seed() -> None:
                     invoice_date=f"2026-11-{i:02d}",
                     due_date=f"2026-12-{10 + i:02d}",
                     currency="INR",
-                    subtotal=sub,
-                    cgst=cgst,
-                    sgst=sgst,
-                    igst=0.0,
-                    total=tot,
+                    subtotal_paise=sub_paise,
+                    cgst_paise=cgst_paise,
+                    sgst_paise=sgst_paise,
+                    igst_paise=0,
+                    total_paise=tot_paise,
+                    inr_total_paise=tot_paise,
                     model_used="gemini-2.5-flash",
                     validation_results={"all_passed": True},
-                    anomaly_score=0.12,
+                    anomaly_score=Decimal("0.1200"),
                     anomaly_explanation="Consistent with monthly SaaS subscription spend.",
                     export_status="exported",
                 )
                 inv.line_items.append(
                     InvoiceLineItem(
+                        hsn_sac="998314",
                         description="Zoho One Annual Seat License",
-                        qty=1,
-                        rate=sub,
-                        tax_percent=18.0,
-                        amount=sub,
+                        qty=Decimal("1"),
+                        rate_paise=sub_paise,
+                        tax_percent=Decimal("18.00"),
+                        amount_paise=sub_paise,
                     )
                 )
                 db.add(inv)
@@ -175,10 +178,11 @@ def seed() -> None:
                     invoice_id=inv.id,
                     node_name="extraction",
                     inputs={"file": inv.original_filename},
-                    outputs={"total": tot},
+                    outputs={"total_paise": tot_paise},
                     latency_ms=420.0,
                     token_count=650,
                     cost_usd=0.00021,
+                    cost_inr=0.0179,
                     model_name="gemini-2.5-flash",
                 )
         print("Seed completed successfully.")

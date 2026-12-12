@@ -16,7 +16,7 @@ def test_exact_duplicate_detected(db_session: Session) -> None:
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-100",
         invoice_date="2026-12-01",
-        total=11800.0,
+        total_paise=1180000,
     )
     db_session.add(existing)
     db_session.commit()
@@ -26,7 +26,7 @@ def test_exact_duplicate_detected(db_session: Session) -> None:
         invoice_id=999,
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-100",
-        total=11800.0,
+        total_paise=1180000,
         invoice_date_str="2026-12-01",
     )
     assert is_dup is True
@@ -43,7 +43,7 @@ def test_fuzzy_duplicate_detected_within_3_days(db_session: Session) -> None:
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-100",
         invoice_date="2026-12-01",
-        total=25000.0,
+        total_paise=2500000,
     )
     db_session.add(existing)
     db_session.commit()
@@ -53,7 +53,7 @@ def test_fuzzy_duplicate_detected_within_3_days(db_session: Session) -> None:
         invoice_id=999,
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-101-COPY",
-        total=25000.0,
+        total_paise=2500000,
         invoice_date_str="2026-12-03",
     )
     assert is_dup is True
@@ -70,7 +70,7 @@ def test_rejected_invoice_not_flagged_as_duplicate(db_session: Session) -> None:
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-200",
         invoice_date="2026-12-01",
-        total=15000.0,
+        total_paise=1500000,
     )
     db_session.add(rejected)
     db_session.commit()
@@ -80,7 +80,7 @@ def test_rejected_invoice_not_flagged_as_duplicate(db_session: Session) -> None:
         invoice_id=999,
         vendor_gstin="27AABCU9603R1ZP",
         invoice_number="INV-200",
-        total=15000.0,
+        total_paise=1500000,
         invoice_date_str="2026-12-01",
     )
     assert is_dup is False

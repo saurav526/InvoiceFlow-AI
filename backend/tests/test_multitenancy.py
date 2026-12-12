@@ -69,7 +69,7 @@ def test_cross_tenant_isolation_no_leakage() -> None:
             mime_type="application/pdf",
             status=InvoiceStatus.APPROVED.value,
             vendor_name="Org A Vendor",
-            total=10000.0,
+            total_paise=1000000,
         )
         db.add(inv_a)
         db.commit()

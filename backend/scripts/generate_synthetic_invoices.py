@@ -47,7 +47,9 @@ def render_invoice_pdf(out_path: Path, inv: dict) -> None:
     c.drawString(50, y, f"Supplier GSTIN: {inv['vendor_gstin']}")
     c.drawRightString(width - 50, y, f"Invoice Date: {inv['invoice_date']}")
     y -= 15
-    c.drawString(50, y, "Place of Supply: Maharashtra (27)")
+    state_names = {"33": "Tamil Nadu (33)", "29": "Karnataka (29)", "07": "Delhi (07)", "27": "Maharashtra (27)"}
+    pos = state_names.get(inv["vendor_gstin"][:2], "Maharashtra (27)")
+    c.drawString(50, y, f"Place of Supply: {pos}")
     c.drawRightString(width - 50, y, f"Due Date: {inv['due_date']}")
 
     y -= 30

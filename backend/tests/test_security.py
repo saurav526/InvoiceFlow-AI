@@ -80,11 +80,11 @@ def test_prompt_injection_detected_and_blocks_auto_approve() -> None:
             "injection_hits": hits,
         },
         anomaly_score=0.05,
-        total=1000.0,
+        total_paise=100000,
         confidence_threshold=0.85,
         anomaly_threshold=0.65,
         auto_approve_enabled=True,
-        max_auto_approve_amount=100000.0,
+        max_auto_approve_paise=10000000,
     )
     assert decision == InvoiceStatus.REVIEW_REQUIRED.value
     assert any("Security alert" in r for r in reasons)

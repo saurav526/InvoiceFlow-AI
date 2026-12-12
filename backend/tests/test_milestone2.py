@@ -67,3 +67,17 @@ def test_vendor_memory_records_and_retrieves_similar(db_session: Session) -> Non
 
 def test_ocr_fallback_handles_empty_gracefully() -> None:
     assert extract_text_fallback(b"not-a-pdf", "application/pdf") == ""
+
+
+def test_auto_rotate_landscape_vertical_text() -> None:
+    # Create a landscape image with vertical stripes (simulating sideways 90-deg text)
+    img = Image.new("RGB", (800, 400), color=(255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    for x in range(50, 750, 30):
+        draw.rectangle([x, 40, x + 5, 360], fill=(0, 0, 0))
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+
+    res = preprocess_invoice_document(buf.getvalue(), "image/png")
+    assert res.applied is True
+    assert res.rotated_degrees in (0, 90)

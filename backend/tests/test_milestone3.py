@@ -38,7 +38,7 @@ def test_three_way_match_passes_and_catches_mismatch(db_session: Session) -> Non
         db=db_session,
         po_number="PO-3W-001",
         vendor_id=vendor.id,
-        total=10000.0,
+        total_paise=1000000,
     )
     assert ok_missing is False
     assert detail_missing["status"] == "missing_grn"
@@ -57,7 +57,7 @@ def test_three_way_match_passes_and_catches_mismatch(db_session: Session) -> Non
         db=db_session,
         po_number="PO-3W-001",
         vendor_id=vendor.id,
-        total=10200.0,  # within 5%
+        total_paise=1020000,  # within 5%
     )
     assert ok_match is True
     assert detail_match["status"] == "matched"
@@ -66,7 +66,7 @@ def test_three_way_match_passes_and_catches_mismatch(db_session: Session) -> Non
         db=db_session,
         po_number="PO-3W-001",
         vendor_id=vendor.id,
-        total=12000.0,  # >5% over GRN
+        total_paise=1200000,  # >5% over GRN
     )
     assert ok_over is False
     assert detail_over["status"] == "mismatch"
@@ -93,7 +93,7 @@ def test_cash_flow_forecast_and_early_pay_suggestions(db_session: Session) -> No
         vendor_name=vendor.name,
         invoice_number="CF-001",
         due_date=due,
-        total=50000.0,
+        total_paise=5000000,
     )
     db_session.add(inv)
     db_session.commit()
