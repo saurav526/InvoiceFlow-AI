@@ -99,6 +99,15 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
 
+    # Google OAuth2 & Notifications
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    slack_webhook_url: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+
     # Langfuse Observability
     langfuse_host: str = "http://langfuse:3000"
     langfuse_public_key: str = ""
