@@ -20,6 +20,7 @@ class SystemSettings(Base):
     max_auto_approve_amount: Mapped[float] = mapped_column(
         Float, default=100000.0, nullable=False
     )
+    po_tolerance_pct: Mapped[float] = mapped_column(Float, default=5.0, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

@@ -8,8 +8,10 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.agents.state import InvoiceGraphState
+from app.models.goods_receipt import GoodsReceipt
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.purchase_order import PurchaseOrder
+from app.models.settings import SystemSettings
 from app.schemas.invoice import ExtractedInvoiceData
 from app.services.audit import record_audit_log
 
@@ -198,34 +200,97 @@ def detect_duplicates(
     return len(reasons) > 0, reasons
 
 
-def match_purchase_order(
+def run_three_way_match(
     db: Session,
     po_number: str | None,
     vendor_id: int | None,
     total: float | None,
-) -> tuple[bool, str]:
-    """Optionally match invoice against purchase_orders table when po_number is present."""
+    tolerance_pct: float = 5.0,
+) -> tuple[bool, dict[str, Any]]:
+    """Perform 3-way matching across Purchase Order, Goods Receipt Note, and Invoice."""
     if not po_number:
-        return True, "No PO number on invoice (optional check skipped)"
+        return True, {
+            "status": "skipped",
+            "matched": True,
+            "message": "No PO number on invoice (optional check skipped)",
+        }
 
-    po = (
-        db.query(PurchaseOrder)
-        .filter(PurchaseOrder.po_number == po_number.strip())
-        .first()
-    )
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.po_number == po_number.strip()).first()
     if po is None:
-        return False, f"Referenced PO {po_number} not found"
+        return False, {
+            "status": "mismatch",
+            "matched": False,
+            "po_number": po_number,
+            "message": f"Referenced PO {po_number} not found",
+        }
 
     if vendor_id is not None and po.vendor_id != vendor_id:
-        return False, f"PO {po_number} belongs to a different vendor"
+        return False, {
+            "status": "mismatch",
+            "matched": False,
+            "po_number": po_number,
+            "message": f"PO {po_number} belongs to a different vendor",
+        }
 
-    if total is not None and total > po.expected_amount * 1.05:
-        return (
-            False,
-            f"Invoice total {total:.2f} exceeds PO {po_number} "
-            f"expected amount {po.expected_amount:.2f} by >5%",
-        )
-    return True, f"Matched PO {po_number} (expected {po.expected_amount:.2f})"
+    tol_factor = 1.0 + (tolerance_pct / 100.0)
+    inv_total = float(total or 0.0)
+    if inv_total > po.expected_amount * tol_factor:
+        return False, {
+            "status": "mismatch",
+            "matched": False,
+            "po_number": po_number,
+            "po_amount": po.expected_amount,
+            "invoice_amount": inv_total,
+            "message": (
+                f"Invoice total {inv_total:.2f} exceeds PO {po_number} "
+                f"expected amount {po.expected_amount:.2f} by >{tolerance_pct:.1f}%"
+            ),
+        }
+
+    grn = (
+        db.query(GoodsReceipt)
+        .filter(GoodsReceipt.po_id == po.id)
+        .order_by(GoodsReceipt.created_at.desc())
+        .first()
+    )
+    if grn is None:
+        return False, {
+            "status": "missing_grn",
+            "matched": False,
+            "po_number": po_number,
+            "po_amount": po.expected_amount,
+            "invoice_amount": inv_total,
+            "message": f"PO {po_number} has no Goods Receipt Note (GRN) recorded yet",
+        }
+
+    if inv_total > grn.received_amount * tol_factor:
+        return False, {
+            "status": "mismatch",
+            "matched": False,
+            "po_number": po_number,
+            "grn_number": grn.grn_number,
+            "po_amount": po.expected_amount,
+            "grn_amount": grn.received_amount,
+            "invoice_amount": inv_total,
+            "message": (
+                f"Invoice total {inv_total:.2f} exceeds GRN {grn.grn_number} "
+                f"received amount {grn.received_amount:.2f} by >{tolerance_pct:.1f}%"
+            ),
+        }
+
+    return True, {
+        "status": "matched",
+        "matched": True,
+        "po_number": po_number,
+        "grn_number": grn.grn_number,
+        "po_amount": po.expected_amount,
+        "grn_amount": grn.received_amount,
+        "invoice_amount": inv_total,
+        "message": (
+            f"3-way matched PO {po_number} (₹{po.expected_amount:.2f}) & "
+            f"GRN {grn.grn_number} (₹{grn.received_amount:.2f})"
+        ),
+    }
 
 
 def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]:
@@ -249,12 +314,16 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
         total=extracted.total,
         invoice_date_str=extracted.invoice_date,
     )
-    po_valid, po_msg = match_purchase_order(
+    sys_settings = db.query(SystemSettings).first()
+    tol_pct = sys_settings.po_tolerance_pct if sys_settings else 5.0
+    po_valid, three_way_detail = run_three_way_match(
         db=db,
         po_number=extracted.po_number,
         vendor_id=invoice.vendor_id,
         total=extracted.total,
+        tolerance_pct=tol_pct,
     )
+    po_msg = str(three_way_detail.get("message", ""))
 
     all_passed = (
         gstin_valid and arithmetic_valid and dates_valid and (not is_duplicate) and po_valid
@@ -274,6 +343,7 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
     }
 
     invoice.validation_results = validation_results
+    invoice.three_way_match = three_way_detail
     db.commit()
 
     latency_ms = (time.perf_counter() - start) * 1000.0

@@ -26,3 +26,6 @@ class PurchaseOrder(Base):
     )
 
     vendor = relationship("Vendor", back_populates="purchase_orders")
+    goods_receipts = relationship(
+        "GoodsReceipt", back_populates="purchase_order", cascade="all, delete-orphan"
+    )

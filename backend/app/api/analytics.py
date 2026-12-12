@@ -2,11 +2,14 @@
 
 from collections import defaultdict
 
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.database import get_db
+from app.ml.forecaster import build_cash_flow_forecast
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.user import User
 from app.schemas.analytics import DashboardAnalytics, VendorSpendItem
@@ -87,3 +90,12 @@ def get_dashboard_analytics(
         total_spend=round(total_spend, 2),
         spend_by_vendor=spend_by_vendor,
     )
+
+
+@router.get("/cash-flow")
+def get_cash_flow_forecast(
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Return 8-week payables forecast, crunch risk flags, and payment suggestions."""
+    return build_cash_flow_forecast(db=db)

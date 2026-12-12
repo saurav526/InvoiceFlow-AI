@@ -47,6 +47,7 @@ class Invoice(Base):
     invoice_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
     due_date: Mapped[str | None] = mapped_column(String(32), nullable=True)
     po_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    grn_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
 
     subtotal: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -57,6 +58,7 @@ class Invoice(Base):
 
     extracted_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     validation_results: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    three_way_match: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     anomaly_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     anomaly_explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     decision_reasons: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)

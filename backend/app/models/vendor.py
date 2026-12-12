@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import DateTime, Float, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -19,6 +19,8 @@ class Vendor(Base):
     gstin: Mapped[str] = mapped_column(String(15), unique=True, nullable=False, index=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    early_pay_discount_pct: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(EmbeddingVector(384), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

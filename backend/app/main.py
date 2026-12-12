@@ -6,7 +6,15 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analytics, auth, exports, invoices, vendors
+from app.api import (
+    analytics,
+    auth,
+    channels,
+    exports,
+    invoices,
+    purchase_orders,
+    vendors,
+)
 from app.api import settings as settings_api
 from app.config import get_settings
 
@@ -38,6 +46,8 @@ app.add_middleware(
 app.include_router(auth.router, prefix=app_settings.api_prefix)
 app.include_router(invoices.router, prefix=app_settings.api_prefix)
 app.include_router(vendors.router, prefix=app_settings.api_prefix)
+app.include_router(purchase_orders.router, prefix=app_settings.api_prefix)
+app.include_router(channels.router, prefix=app_settings.api_prefix)
 app.include_router(settings_api.router, prefix=app_settings.api_prefix)
 app.include_router(analytics.router, prefix=app_settings.api_prefix)
 app.include_router(exports.router, prefix=app_settings.api_prefix)
