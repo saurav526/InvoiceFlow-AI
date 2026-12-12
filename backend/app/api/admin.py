@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
 from app.database import get_db
+from app.models.activity import UserActivityLog
 from app.models.organization import Organization
 from app.models.user import User, UserRole
 from app.schemas.auth import UserRead
@@ -113,3 +114,29 @@ def create_org_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+@router.get("/activity")
+def list_user_activity(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[dict[str, object]]:
+    """Return recent authentication and operational activity logs for the organization."""
+    rows = (
+        db.query(UserActivityLog)
+        .filter(UserActivityLog.organization_id == current_user.organization_id)
+        .order_by(UserActivityLog.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "email": r.email,
+            "event_type": r.event_type,
+            "ip_address": r.ip_address,
+            "details": r.details,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
