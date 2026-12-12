@@ -28,11 +28,11 @@ def export_invoice_record(
         "invoice_date": invoice.invoice_date,
         "due_date": invoice.due_date,
         "currency": invoice.currency,
-        "subtotal": invoice.subtotal,
-        "cgst": invoice.cgst,
-        "sgst": invoice.sgst,
-        "igst": invoice.igst,
-        "total": invoice.total,
+        "subtotal": float(invoice.subtotal or 0),
+        "cgst": float(invoice.cgst or 0),
+        "sgst": float(invoice.sgst or 0),
+        "igst": float(invoice.igst or 0),
+        "total": float(invoice.total or 0),
     }
     res = active_connector.export_invoice(payload)
 

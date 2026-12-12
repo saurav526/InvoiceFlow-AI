@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 from sqlalchemy.orm import Session
 
+from app.core.currency import format_inr
 from app.models.invoice import Invoice, InvoiceStatus
 from app.models.vendor import Vendor
 
@@ -27,7 +28,7 @@ def build_cash_flow_forecast(
                 InvoiceStatus.EXPORTED.value,
             ]
         ),
-        Invoice.total.isnot(None),
+        Invoice.total_paise.isnot(None),
     )
     if organization_id is not None and hasattr(Invoice, "organization_id"):
         query = query.filter(Invoice.organization_id == organization_id)
@@ -39,7 +40,8 @@ def build_cash_flow_forecast(
     suggestions: list[dict[str, Any]] = []
 
     for inv in invoices:
-        amount = float(inv.total or 0.0)
+        paise = int(inv.inr_total_paise or inv.total_paise or 0)
+        amount = paise / 100.0
         due_str = inv.due_date or inv.invoice_date
         try:
             due = date.fromisoformat(due_str) if due_str else today + timedelta(days=14)
@@ -53,18 +55,19 @@ def build_cash_flow_forecast(
         vendor = vendors_by_id.get(inv.vendor_id) if inv.vendor_id else None
         discount_pct = vendor.early_pay_discount_pct if vendor else 0.0
         if discount_pct > 0:
-            savings = round(amount * (discount_pct / 100.0), 2)
+            savings_paise = int(paise * (discount_pct / 100.0))
             suggestions.append(
                 {
                     "invoice_id": inv.id,
                     "invoice_number": inv.invoice_number or inv.original_filename,
                     "vendor_name": inv.vendor_name or "Unknown",
-                    "amount": round(amount, 2),
+                    "amount_paise": paise,
                     "due_date": due.isoformat(),
                     "recommendation": "pay_early",
+                    "inr_saved_or_lost_paise": savings_paise,
                     "reason": (
                         f"Capture {discount_pct:.1f}% early-pay discount "
-                        f"(save ₹{savings:,.2f})"
+                        f"(save {format_inr(savings_paise)})"
                     ),
                 }
             )
@@ -74,7 +77,7 @@ def build_cash_flow_forecast(
                     "invoice_id": inv.id,
                     "invoice_number": inv.invoice_number or inv.original_filename,
                     "vendor_name": inv.vendor_name or "Unknown",
-                    "amount": round(amount, 2),
+                    "amount_paise": paise,
                     "due_date": due.isoformat(),
                     "recommendation": "defer_to_due",
                     "reason": "Defer payment until due date to smooth weekly cash outflow",

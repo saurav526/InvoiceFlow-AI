@@ -1,5 +1,6 @@
 """Immutable hash-chained audit logging service for LangGraph node traces."""
 
+from decimal import Decimal
 import hashlib
 import json
 from typing import Any
@@ -42,6 +43,7 @@ def record_audit_log(
     latency_ms: float,
     token_count: int = 0,
     cost_usd: float = 0.0,
+    cost_inr: float = 0.0,
     status: str = "success",
     model_name: str | None = None,
 ) -> AuditLog:
@@ -61,9 +63,10 @@ def record_audit_log(
         node_name=node_name,
         inputs=inputs,
         outputs=outputs,
-        latency_ms=round(latency_ms, 2),
+        latency_ms=Decimal(str(round(latency_ms, 2))),
         token_count=token_count,
-        cost_usd=round(cost_usd, 6),
+        cost_usd=Decimal(str(round(cost_usd, 6))),
+        cost_inr=Decimal(str(round(cost_inr, 4))),
         model_name=model_name,
         status=status,
         prev_hash=prev_hash,

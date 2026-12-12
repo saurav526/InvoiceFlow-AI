@@ -1,12 +1,15 @@
 """Node 2: Vision-capable LLM structured extraction agent."""
 
-import time
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+import time
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.agents.state import InvoiceGraphState
+from app.core.currency import convert_to_inr_paise, to_paise
 from app.models.invoice import Invoice, InvoiceLineItem
 from app.models.vendor import Vendor
 from app.services.audit import record_audit_log
@@ -83,20 +86,40 @@ def run_extraction_node(
     invoice.vendor_id = vendor.id if vendor else None
     invoice.vendor_name = extracted.vendor_name.strip()
     invoice.vendor_gstin = clean_gstin
+    invoice.buyer_gstin = extracted.buyer_gstin.strip().upper() if extracted.buyer_gstin else None
+    invoice.place_of_supply = (
+        extracted.place_of_supply.strip() if extracted.place_of_supply else None
+    )
     invoice.invoice_number = extracted.invoice_number.strip()
     invoice.invoice_date = extracted.invoice_date.strip()
     invoice.due_date = extracted.due_date.strip() if extracted.due_date else None
     invoice.po_number = extracted.po_number.strip() if extracted.po_number else None
     invoice.currency = extracted.currency.strip().upper() or "INR"
-    invoice.subtotal = float(extracted.subtotal)
-    invoice.cgst = float(extracted.cgst)
-    invoice.sgst = float(extracted.sgst)
-    invoice.igst = float(extracted.igst)
-    invoice.total = float(extracted.total)
+    ex_rate = Decimal(str(extracted.exchange_rate or 1.0))
+    invoice.exchange_rate = ex_rate
+    invoice.exchange_rate_source = "invoice_stated" if invoice.currency != "INR" else "INR_PAR"
+    invoice.exchange_rate_date = invoice.invoice_date or date.today().isoformat()
+
+    invoice.subtotal_paise = to_paise(Decimal(str(extracted.subtotal)))
+    invoice.cgst_paise = to_paise(Decimal(str(extracted.cgst)))
+    invoice.sgst_paise = to_paise(Decimal(str(extracted.sgst)))
+    invoice.igst_paise = to_paise(Decimal(str(extracted.igst)))
+    invoice.cess_paise = to_paise(Decimal(str(extracted.cess)))
+    invoice.tcs_paise = to_paise(Decimal(str(extracted.tcs)))
+    invoice.round_off_paise = to_paise(Decimal(str(extracted.round_off)))
+    invoice.total_paise = to_paise(Decimal(str(extracted.total)))
+    invoice.inr_total_paise = (
+        invoice.total_paise
+        if invoice.currency == "INR"
+        else convert_to_inr_paise(Decimal(str(extracted.total)), ex_rate)
+    )
+    invoice.bank_details = extracted.bank_details.model_dump() if extracted.bank_details else None
+    invoice.irn = extracted.irn.strip() if extracted.irn else None
+    invoice.qr_present = bool(extracted.qr_present)
 
     extracted_dict = extracted.model_dump()
     invoice.extracted_data = extracted_dict
-    invoice.model_used = result.model_name or "gemini-2.5-flash"
+    invoice.model_used = result.model_name or "unknown"
     invoice.embedding = compute_text_embedding(
         f"{invoice.vendor_name} {invoice.vendor_gstin} {invoice.invoice_number}"
     )
@@ -106,11 +129,12 @@ def run_extraction_node(
     for item in extracted.line_items:
         invoice.line_items.append(
             InvoiceLineItem(
+                hsn_sac=item.hsn_sac.strip() if item.hsn_sac else None,
                 description=item.description,
-                qty=item.qty,
-                rate=item.rate,
-                tax_percent=item.tax_percent,
-                amount=item.amount,
+                qty=Decimal(str(item.qty)),
+                rate_paise=to_paise(Decimal(str(item.rate))),
+                tax_percent=Decimal(str(item.tax_percent)),
+                amount_paise=to_paise(Decimal(str(item.amount))),
             )
         )
     db.commit()
@@ -125,18 +149,23 @@ def run_extraction_node(
             "vendor_name": invoice.vendor_name,
             "vendor_gstin": invoice.vendor_gstin,
             "invoice_number": invoice.invoice_number,
-            "total": invoice.total,
+            "total_paise": invoice.total_paise,
+            "inr_total_paise": invoice.inr_total_paise,
             "line_item_count": len(extracted.line_items),
             "model_used": invoice.model_used,
             "escalated": escalated,
             "preprocessed": prep.applied,
             "deskew_angle": prep.deskew_angle,
+            "rotated_degrees": prep.rotated_degrees,
+            "page_count": prep.page_count,
             "few_shot_count": len(few_shot_hints),
             "self_checked": self_checked,
+            "bounding_box_count": len(extracted.bounding_boxes),
         },
         latency_ms=latency_ms,
         token_count=result.token_count,
         cost_usd=result.cost_usd,
+        cost_inr=result.cost_inr,
         model_name=invoice.model_used,
     )
     return {"extracted_data": extracted_dict}

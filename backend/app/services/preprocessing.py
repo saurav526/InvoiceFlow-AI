@@ -1,10 +1,11 @@
-"""Image preprocessing: DPI normalization, denoising, and deskewing for scanned invoices."""
+"""Image & PDF preprocessing: auto-rotate, DPI normalization, denoising, deskew, multi-page."""
 
 from dataclasses import dataclass
 from io import BytesIO
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
+from pypdf import PdfReader
 
 
 @dataclass
@@ -15,8 +16,26 @@ class PreprocessResult:
     mime_type: str
     applied: bool
     deskew_angle: float = 0.0
+    rotated_degrees: int = 0
+    page_count: int = 1
     width: int = 0
     height: int = 0
+
+
+def _auto_rotate_portrait_if_needed(img: Image.Image) -> tuple[Image.Image, int]:
+    """Rotate 90/270 degrees if an invoice scan is sideways (landscape with vertical text lines)."""
+    w, h = img.size
+    if w <= h * 1.15:
+        return img, 0
+
+    gray = np.asarray(img.convert("L").resize((300, 220)), dtype=np.float32)
+    binary = (gray < 180).astype(np.float32)
+    horiz_var = float(np.var(binary.sum(axis=1)))
+    vert_var = float(np.var(binary.sum(axis=0)))
+    # If vertical projection has higher variance than horizontal, text lines are vertical -> rotate 90
+    if vert_var > horiz_var * 1.25:
+        return img.rotate(90, expand=True), 90
+    return img, 0
 
 
 def _estimate_skew_angle(gray: np.ndarray) -> float:
@@ -26,7 +45,6 @@ def _estimate_skew_angle(gray: np.ndarray) -> float:
     if h < 40 or w < 40:
         return 0.0
 
-    # Coarse search over small angles using PIL rotation on a downscaled mask
     small = Image.fromarray((binary * 255).astype(np.uint8)).resize(
         (min(300, w), min(400, h)),
         Image.Resampling.NEAREST,
@@ -44,14 +62,26 @@ def _estimate_skew_angle(gray: np.ndarray) -> float:
 
 
 def preprocess_invoice_document(file_bytes: bytes, mime_type: str) -> PreprocessResult:
-    """Normalize DPI/resolution, denoise, and deskew PNG/JPG invoice scans.
+    """Preprocess PNG/JPG scans (auto-rotate, DPI normalize, denoise, deskew) and inspect PDF pages."""
+    if mime_type == "application/pdf":
+        page_count = 1
+        try:
+            reader = PdfReader(BytesIO(file_bytes))
+            page_count = max(1, len(reader.pages))
+        except Exception:
+            pass
+        return PreprocessResult(
+            data=file_bytes,
+            mime_type=mime_type,
+            applied=False,
+            page_count=page_count,
+        )
 
-    PDFs are passed through untouched (native multimodal PDF input for Gemini).
-    """
     if not mime_type.startswith("image/"):
         return PreprocessResult(data=file_bytes, mime_type=mime_type, applied=False)
 
     img: Image.Image = ImageOps.exif_transpose(Image.open(BytesIO(file_bytes))).convert("RGB")
+    img, rotated_deg = _auto_rotate_portrait_if_needed(img)
 
     # DPI / resolution normalization: ensure longest edge is between 1200 and 2200 px
     w, h = img.size
@@ -79,6 +109,8 @@ def preprocess_invoice_document(file_bytes: bytes, mime_type: str) -> Preprocess
         mime_type="image/png",
         applied=True,
         deskew_angle=angle,
+        rotated_degrees=rotated_deg,
+        page_count=1,
         width=img.width,
         height=img.height,
     )
