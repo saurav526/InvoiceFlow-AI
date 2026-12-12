@@ -3,8 +3,9 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
 
 from app.api import (
     analytics,
@@ -16,7 +17,12 @@ from app.api import (
     vendors,
 )
 from app.api import settings as settings_api
+from app.api.deps import require_roles
 from app.config import get_settings
+from app.database import get_db
+from app.models.user import User, UserRole
+from app.security.rate_limit import RateLimitMiddleware
+from app.services.audit import verify_audit_chain
 
 app_settings = get_settings()
 
@@ -35,6 +41,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=app_settings.cors_origin_list,
@@ -57,3 +64,13 @@ app.include_router(exports.router, prefix=app_settings.api_prefix)
 def health_check() -> dict[str, str]:
     """Liveness probe endpoint."""
     return {"status": "ok", "service": app_settings.app_name}
+
+
+@app.get("/api/audit-logs/verify")
+def verify_audit_logs(
+    db: Session = Depends(get_db),
+    _user: User = Depends(require_roles(UserRole.ADMIN)),
+) -> dict[str, object]:
+    """Verify hash-chain integrity of all audit log entries."""
+    ok, count_or_id, message = verify_audit_chain(db)
+    return {"valid": ok, "checked_or_failed_id": count_or_id, "message": message}

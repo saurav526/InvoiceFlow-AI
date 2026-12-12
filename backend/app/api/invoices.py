@@ -29,6 +29,7 @@ from app.schemas.invoice import (
     InvoiceEditRequest,
     InvoiceSummary,
 )
+from app.security.file_guard import validate_uploaded_file
 from app.services.audit import record_audit_log
 from app.services.queue import FastAPIBackgroundQueue
 from app.services.storage import ALLOWED_MIME_TYPES, compute_sha256, save_uploaded_file
@@ -53,8 +54,9 @@ async def upload_invoice(
         )
 
     data = await file.read()
-    if not data:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file uploaded")
+    valid_file, file_msg = validate_uploaded_file(data, mime_type)
+    if not valid_file:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=file_msg)
 
     file_hash = compute_sha256(data)
     existing = db.query(Invoice).filter(Invoice.file_hash == file_hash).first()

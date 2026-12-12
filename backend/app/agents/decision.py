@@ -60,6 +60,10 @@ def evaluate_decision(
     if not validation_results.get("po_valid", True):
         reasons.append(validation_results.get("po_message", "PO mismatch"))
 
+    if validation_results.get("injection_detected", False):
+        hits = validation_results.get("injection_hits", ["Prompt injection detected"])
+        reasons.append(f"Security alert: {'; '.join(hits)}")
+
     if anomaly_score > anomaly_threshold:
         reasons.append(
             f"High anomaly score ({anomaly_score:.2f} > {anomaly_threshold:.2f})"

@@ -13,7 +13,9 @@ from app.models.invoice import Invoice, InvoiceStatus
 from app.models.purchase_order import PurchaseOrder
 from app.models.settings import SystemSettings
 from app.schemas.invoice import ExtractedInvoiceData
+from app.security.injection_guard import detect_prompt_injection
 from app.services.audit import record_audit_log
+from app.services.ocr import extract_text_fallback
 
 GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 GSTIN_REGEX = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")
@@ -325,8 +327,30 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
     )
     po_msg = str(three_way_detail.get("message", ""))
 
+    raw_texts = [
+        extracted.vendor_name,
+        extracted.invoice_number,
+        *[item.description for item in extracted.line_items],
+    ]
+    if invoice.file_path:
+        try:
+            raw_pdf_text = extract_text_fallback(
+                open(invoice.file_path, "rb").read(), invoice.mime_type
+            )
+            if raw_pdf_text:
+                raw_texts.append(raw_pdf_text)
+        except Exception:
+            pass
+
+    injection_detected, injection_hits = detect_prompt_injection(raw_texts)
+
     all_passed = (
-        gstin_valid and arithmetic_valid and dates_valid and (not is_duplicate) and po_valid
+        gstin_valid
+        and arithmetic_valid
+        and dates_valid
+        and (not is_duplicate)
+        and po_valid
+        and (not injection_detected)
     )
     validation_results: dict[str, Any] = {
         "all_passed": all_passed,
@@ -340,6 +364,8 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
         "duplicate_reasons": dup_reasons,
         "po_valid": po_valid,
         "po_message": po_msg,
+        "injection_detected": injection_detected,
+        "injection_hits": injection_hits,
     }
 
     invoice.validation_results = validation_results

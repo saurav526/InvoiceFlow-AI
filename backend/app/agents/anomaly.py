@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.agents.state import InvoiceGraphState
 from app.ml.anomaly_detector import detect_amount_anomaly
 from app.models.invoice import Invoice, InvoiceStatus
+from app.security.injection_guard import sanitize_untrusted_text
 from app.services.audit import record_audit_log
 from app.services.llm import LLMProvider, get_llm_provider
 
@@ -54,9 +55,10 @@ def run_anomaly_node(
 
     token_count = 0
     cost_usd = 0.0
+    safe_vendor = sanitize_untrusted_text(invoice.vendor_name or "Unknown")
     prompt = (
         f"In 1-2 concise sentences for an Indian AP accountant, explain this invoice amount "
-        f"anomaly check: Vendor='{invoice.vendor_name}', Invoice Total={total:.2f} INR, "
+        f"anomaly check: Vendor='{safe_vendor}', Invoice Total={total:.2f} INR, "
         f"Anomaly Score={anomaly_res.score:.2f} (0=normal, 1=high risk), "
         f"Method={anomaly_res.method}, Historical Count={anomaly_res.history_count}, "
         f"Historical Mean={anomaly_res.mean_amount}."
