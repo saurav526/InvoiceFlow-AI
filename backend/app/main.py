@@ -29,6 +29,7 @@ from app.api.deps import require_roles
 from app.config import get_settings
 from app.database import get_db
 from app.models.user import User, UserRole
+from app.security.headers import SecurityHeadersMiddleware
 from app.security.rate_limit import RateLimitMiddleware
 from app.services.audit import verify_audit_chain
 
@@ -49,6 +50,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -85,7 +87,7 @@ def health_check() -> dict[str, str]:
 @app.get("/api/audit-logs/verify")
 def verify_audit_logs(
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN)),
+    _user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN)),
 ) -> dict[str, object]:
     """Verify hash-chain integrity of all audit log entries."""
     ok, count_or_id, message = verify_audit_chain(db)
