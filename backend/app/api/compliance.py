@@ -4,36 +4,42 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
-from app.core.currency import to_paise
+from app.core.currency import from_paise, to_paise
 from app.database import get_db
 from app.models.gstr2b import GSTR2BRecord
 from app.models.invoice import Invoice
 from app.models.user import User, UserRole
+from app.services.gsp import GSPClient
 
 router = APIRouter(prefix="/compliance", tags=["compliance"])
 
 
-@router.post("/gstr2b/upload")
-async def upload_gstr2b(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)),
-) -> dict[str, Any]:
-    """Upload GSTR-2B JSON (GST portal B2B format or flat list) and reconcile org invoices."""
-    raw = await file.read()
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail="Invalid JSON file for GSTR-2B") from exc
+class EinvoiceVerifyRequest(BaseModel):
+    """Request to verify an E-Invoice IRN against IRP via GSP."""
 
+    irn: str = Field(..., min_length=1, max_length=128)
+    invoice_id: int | None = None
+    vendor_gstin: str | None = None
+    invoice_number: str | None = None
+
+
+class GSTR2BSyncRequest(BaseModel):
+    """Request to auto-sync monthly GSTR-2B from GST portal via GSP."""
+
+    return_period: str = Field(..., pattern=r"^(0[1-9]|1[0-2])[0-9]{4}$")
+    gstin: str | None = None
+
+
+def _extract_gstr2b_entries(payload: Any) -> list[dict[str, Any]]:
+    """Parse flat list or standard GST portal data.docdata.b2b GSTR-2B JSON."""
     entries: list[dict[str, Any]] = []
     if isinstance(payload, list):
         entries = payload
     elif isinstance(payload, dict):
-        # Standard GST portal GSTR-2B structure: data.docdata.b2b
         b2b = payload.get("data", {}).get("docdata", {}).get("b2b", [])
         for sup in b2b:
             ctin = str(sup.get("ctin", "")).strip().upper()
@@ -53,28 +59,187 @@ async def upload_gstr2b(
                 )
         if not entries and "records" in payload:
             entries = payload["records"]
+    return entries
 
+
+def _persist_gstr2b_entries(
+    db: Session,
+    organization_id: int,
+    entries: list[dict[str, Any]],
+) -> int:
+    """Persist new GSTR-2B entries for an organization without duplicating existing ones."""
     inserted = 0
     for item in entries:
         gstin = str(item.get("supplier_gstin") or item.get("gstin") or "").strip().upper()
         inum = str(item.get("invoice_number") or item.get("inum") or "").strip()
         if not gstin or not inum:
             continue
+        period = item.get("return_period")
+        existing = (
+            db.query(GSTR2BRecord)
+            .filter(
+                GSTR2BRecord.organization_id == organization_id,
+                GSTR2BRecord.supplier_gstin == gstin,
+                GSTR2BRecord.invoice_number == inum,
+                GSTR2BRecord.return_period == period,
+            )
+            .first()
+        )
+        if existing is not None:
+            existing.taxable_value_paise = to_paise(item.get("taxable_value", 0))
+            existing.tax_amount_paise = to_paise(item.get("tax_amount", 0))
+            existing.total_paise = to_paise(item.get("total", 0))
+            continue
         rec = GSTR2BRecord(
-            organization_id=current_user.organization_id,
+            organization_id=organization_id,
             supplier_gstin=gstin,
             invoice_number=inum,
             invoice_date=item.get("invoice_date"),
             taxable_value_paise=to_paise(item.get("taxable_value", 0)),
             tax_amount_paise=to_paise(item.get("tax_amount", 0)),
             total_paise=to_paise(item.get("total", 0)),
-            return_period=item.get("return_period"),
+            return_period=period,
         )
         db.add(rec)
         inserted += 1
     db.commit()
+    return inserted
 
-    return reconcile_gstr2b_for_org(db=db, organization_id=current_user.organization_id, imported=inserted)
+
+@router.post("/gstr2b/upload")
+async def upload_gstr2b(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
+    ),
+) -> dict[str, Any]:
+    """Upload GSTR-2B JSON (GST portal B2B format or flat list) and reconcile org invoices."""
+    raw = await file.read()
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON file for GSTR-2B") from exc
+
+    entries = _extract_gstr2b_entries(payload)
+    inserted = _persist_gstr2b_entries(
+        db=db,
+        organization_id=current_user.organization_id,
+        entries=entries,
+    )
+    return reconcile_gstr2b_for_org(
+        db=db,
+        organization_id=current_user.organization_id,
+        imported=inserted,
+    )
+
+
+@router.get("/gstin/{gstin}/verify")
+def verify_gstin_live(
+    gstin: str,
+    _user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Verify live GSTIN status and filing compliance score via GSP."""
+    return GSPClient().verify_gstin(gstin)
+
+
+@router.post("/einvoice/verify")
+def verify_einvoice_irp(
+    payload: EinvoiceVerifyRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
+    ),
+) -> dict[str, Any]:
+    """Verify an E-Invoice IRN against IRP via GSP and optionally update the invoice."""
+    inv: Invoice | None = None
+    if payload.invoice_id is not None:
+        inv = (
+            db.query(Invoice)
+            .filter(
+                Invoice.id == payload.invoice_id,
+                Invoice.organization_id == current_user.organization_id,
+            )
+            .first()
+        )
+        if inv is None:
+            raise HTTPException(status_code=404, detail="Invoice not found")
+
+    res = GSPClient().verify_einvoice_irn(
+        irn=payload.irn,
+        vendor_gstin=payload.vendor_gstin or (inv.vendor_gstin if inv else None),
+        invoice_number=payload.invoice_number or (inv.invoice_number if inv else None),
+    )
+
+    if inv is not None:
+        comp = dict(inv.compliance_results or {})
+        comp["irp_verification"] = res
+        inv.compliance_results = comp
+        inv.qr_present = bool(res.get("qr_verified"))
+        db.commit()
+
+    return res
+
+
+@router.post("/gstr2b/sync")
+def sync_gstr2b_from_gsp(
+    payload: GSTR2BSyncRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles(UserRole.OWNER, UserRole.ADMIN, UserRole.ACCOUNTANT)
+    ),
+) -> dict[str, Any]:
+    """Auto-fetch monthly GSTR-2B from GST portal via GSP and reconcile org invoices."""
+    org_invoices = (
+        db.query(Invoice)
+        .filter(Invoice.organization_id == current_user.organization_id)
+        .all()
+    )
+    inferred_gstin = payload.gstin or next(
+        (i.buyer_gstin for i in org_invoices if i.buyer_gstin),
+        "",
+    )
+    inv_dicts = [
+        {
+            "vendor_gstin": i.vendor_gstin,
+            "invoice_number": i.invoice_number,
+            "invoice_date": i.invoice_date,
+            "subtotal": float(from_paise(i.subtotal_paise or 0)),
+            "cgst": float(from_paise(i.cgst_paise or 0)),
+            "sgst": float(from_paise(i.sgst_paise or 0)),
+            "igst": float(from_paise(i.igst_paise or 0)),
+            "total": float(from_paise(i.total_paise or 0)),
+        }
+        for i in org_invoices
+    ]
+    try:
+        fetched = GSPClient().fetch_gstr2b(
+            gstin=inferred_gstin,
+            return_period=payload.return_period,
+            org_invoices=inv_dicts,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"GSP GSTR-2B sync failed: {exc}") from exc
+
+    entries = _extract_gstr2b_entries(fetched["payload"])
+    inserted = _persist_gstr2b_entries(
+        db=db,
+        organization_id=current_user.organization_id,
+        entries=entries,
+    )
+    summary = reconcile_gstr2b_for_org(
+        db=db,
+        organization_id=current_user.organization_id,
+        imported=inserted,
+    )
+    return {
+        **summary,
+        "source": fetched["source"],
+        "return_period": payload.return_period,
+        "gstin": inferred_gstin or "sandbox",
+    }
 
 
 def reconcile_gstr2b_for_org(
