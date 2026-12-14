@@ -99,6 +99,13 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
 
+    # GSP (GST Suvidha Provider) — Live GSTIN, E-Invoice IRP & GSTR-2B Sync
+    gsp_provider: str = "sandbox"  # "sandbox" | "http"
+    gsp_base_url: str = ""
+    gsp_client_id: str = ""
+    gsp_client_secret: str = ""
+    gsp_gstin: str = ""
+
     # Google OAuth2 & Notifications
     google_client_id: str = ""
     google_client_secret: str = ""
