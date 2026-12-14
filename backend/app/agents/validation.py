@@ -26,6 +26,7 @@ from app.services.compliance import (
     compute_tds,
     compute_vendor_risk_score,
 )
+from app.services.gsp import GSPClient
 from app.services.ocr import extract_text_fallback
 
 GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -406,6 +407,26 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
     gstin_valid, gstin_msg = validate_gstin(extracted.vendor_gstin, extracted.place_of_supply)
     arithmetic_valid, arithmetic_errors = validate_arithmetic(extracted)
     hsn_irn_valid, hsn_irn_errors = validate_hsn_and_irn(extracted)
+    gsp_client = GSPClient()
+    gstin_live_status: dict[str, Any] | None = None
+    if gstin_valid and extracted.vendor_gstin:
+        gstin_live_status = gsp_client.verify_gstin(extracted.vendor_gstin)
+        if gstin_live_status.get("status") in ("Cancelled", "Suspended"):
+            gstin_valid = False
+            gstin_msg = str(gstin_live_status.get("message") or gstin_msg)
+
+    irp_verification: dict[str, Any] | None = None
+    if extracted.irn and hsn_irn_valid:
+        irp_verification = gsp_client.verify_einvoice_irn(
+            extracted.irn,
+            vendor_gstin=extracted.vendor_gstin,
+            invoice_number=extracted.invoice_number,
+        )
+        if irp_verification.get("status") == "CNL":
+            hsn_irn_valid = False
+            hsn_irn_errors.append(
+                str(irp_verification.get("message") or "E-Invoice IRN cancelled on IRP")
+            )
     dates_valid, date_errors = validate_dates(extracted.invoice_date, extracted.due_date)
     total_paise = to_paise(Decimal(str(extracted.total)))
     is_duplicate, dup_reasons = detect_duplicates(
@@ -507,6 +528,8 @@ def run_validation_node(state: InvoiceGraphState, db: Session) -> dict[str, Any]
         "bank_fraud_message": bank_fraud_msg,
         "gstr2b_status": gstr2b_status,
         "itc_at_risk_paise": itc_at_risk_paise,
+        "gstin_live_status": gstin_live_status,
+        "irp_verification": irp_verification,
     }
 
     all_passed = (
