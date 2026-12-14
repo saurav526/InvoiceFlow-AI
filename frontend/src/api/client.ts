@@ -81,6 +81,23 @@ export const api = {
     form.append("file", file);
     return request<any>("/compliance/gstr2b/upload", { method: "POST", body: form });
   },
+  syncGSTR2B: (return_period: string, gstin?: string) =>
+    request<any>("/compliance/gstr2b/sync", {
+      method: "POST",
+      body: JSON.stringify({ return_period, ...(gstin ? { gstin } : {}) }),
+    }),
+  verifyGstin: (gstin: string) =>
+    request<any>(`/compliance/gstin/${encodeURIComponent(gstin)}/verify`),
+  verifyEinvoice: (payload: {
+    irn: string;
+    invoice_id?: number;
+    vendor_gstin?: string;
+    invoice_number?: string;
+  }) =>
+    request<any>("/compliance/einvoice/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   listVendors: () => request<any[]>("/vendors"),
   createVendor: (payload: { name: string; gstin: string; email?: string; category?: string }) =>

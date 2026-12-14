@@ -481,6 +481,35 @@ export const InvoiceDetailPage: React.FC = () => {
                   <span className="text-slate-500">Net Payable: </span>
                   <strong>{formatINR((invoice as any).net_payable_paise ?? invoice.total_paise)}</strong>
                 </div>
+                {(invoice as any).compliance_results?.gstin_live_status && (
+                  <div className="p-2 rounded bg-slate-50">
+                    <span className="text-slate-500">Live GSTIN: </span>
+                    <strong
+                      className={
+                        (invoice as any).compliance_results.gstin_live_status.valid
+                          ? "text-emerald-700"
+                          : "text-rose-700"
+                      }
+                    >
+                      {(invoice as any).compliance_results.gstin_live_status.status} (
+                      {(invoice as any).compliance_results.gstin_live_status.filing_compliance_score}%)
+                    </strong>
+                  </div>
+                )}
+                {(invoice as any).compliance_results?.irp_verification && (
+                  <div className="p-2 rounded bg-slate-50">
+                    <span className="text-slate-500">E-Invoice IRP: </span>
+                    <strong
+                      className={
+                        (invoice as any).compliance_results.irp_verification.valid
+                          ? "text-emerald-700"
+                          : "text-rose-700"
+                      }
+                    >
+                      {(invoice as any).compliance_results.irp_verification.status}
+                    </strong>
+                  </div>
+                )}
               </div>
               {(invoice as any).compliance_results?.bank_fraud_alert && (
                 <div className="p-2.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold">

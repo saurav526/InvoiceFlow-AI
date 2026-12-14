@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { FileSpreadsheet, ShieldAlert, ShieldCheck, UploadCloud } from "lucide-react";
+import { FileSpreadsheet, RefreshCw, ShieldAlert, ShieldCheck, UploadCloud } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { formatINR } from "../utils/currency";
@@ -8,12 +8,30 @@ export const GSTR2BPage: React.FC = () => {
   const { user } = useAuth();
   const [data, setData] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [returnPeriod, setReturnPeriod] = useState("122026");
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = () => api.getGSTR2B().then(setData);
   useEffect(() => {
     load();
   }, []);
+
+  const handleSync = async () => {
+    setSyncing(true);
+    setMsg(null);
+    try {
+      const res = await api.syncGSTR2B(returnPeriod);
+      setMsg(
+        `Synced GSTR-2B (${res.return_period} via ${res.source}): ${res.matched_count} matched, ${res.missing_in_2b_count} missing (ITC at risk: ${formatINR(res.itc_at_risk_paise)}).`
+      );
+      load();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "GSP sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -44,11 +62,31 @@ export const GSTR2BPage: React.FC = () => {
           </p>
         </div>
         {user?.role !== "viewer" && (
-          <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium cursor-pointer">
-            <UploadCloud className="h-4 w-4" />
-            {uploading ? "Reconciling..." : "Upload GSTR-2B JSON"}
-            <input type="file" accept=".json" onChange={handleUpload} className="hidden" />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={returnPeriod}
+              onChange={(e) => setReturnPeriod(e.target.value)}
+              maxLength={6}
+              placeholder="MMYYYY"
+              title="Return Period (MMYYYY)"
+              className="w-24 px-2.5 py-2 border rounded-lg text-sm font-mono bg-white"
+            />
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={syncing}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-medium"
+            >
+              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : "Sync from GST Portal"}
+            </button>
+            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium cursor-pointer">
+              <UploadCloud className="h-4 w-4" />
+              {uploading ? "Reconciling..." : "Upload GSTR-2B JSON"}
+              <input type="file" accept=".json" onChange={handleUpload} className="hidden" />
+            </label>
+          </div>
         )}
       </div>
 

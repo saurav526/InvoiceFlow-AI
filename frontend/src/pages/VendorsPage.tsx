@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Building2, Plus } from "lucide-react";
+import { Building2, Plus, ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
@@ -10,6 +10,20 @@ export const VendorsPage: React.FC = () => {
   const [gstin, setGstin] = useState("");
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [gstinStatus, setGstinStatus] = useState<Record<string, any>>({});
+  const [verifying, setVerifying] = useState<string | null>(null);
+
+  const handleVerifyGstin = async (g: string) => {
+    setVerifying(g);
+    try {
+      const res = await api.verifyGstin(g);
+      setGstinStatus((prev) => ({ ...prev, [g]: res }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "GSTIN verification failed");
+    } finally {
+      setVerifying(null);
+    }
+  };
 
   const load = () => api.listVendors().then(setVendors);
   useEffect(() => {
@@ -68,6 +82,7 @@ export const VendorsPage: React.FC = () => {
               <th className="py-3 px-4">MSME</th>
               <th className="py-3 px-4">Risk Score</th>
               <th className="py-3 px-4">Email</th>
+              <th className="py-3 px-4">Live GSTIN</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -89,6 +104,30 @@ export const VendorsPage: React.FC = () => {
                   </span>
                 </td>
                 <td className="py-3 px-4 text-slate-600">{v.email || "—"}</td>
+                <td className="py-3 px-4">
+                  {gstinStatus[v.gstin] ? (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        gstinStatus[v.gstin].valid
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-rose-50 text-rose-700"
+                      }`}
+                      title={gstinStatus[v.gstin].message}
+                    >
+                      <ShieldCheck className="h-3 w-3" />
+                      {gstinStatus[v.gstin].status} ({gstinStatus[v.gstin].filing_compliance_score}%)
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyGstin(v.gstin)}
+                      disabled={verifying === v.gstin}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                    >
+                      {verifying === v.gstin ? "Checking..." : "Verify Live"}
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
