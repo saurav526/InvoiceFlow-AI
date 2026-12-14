@@ -7,9 +7,17 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-6--Node_Pipeline-1C3C3C)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-pgvector-4169E1?logo=postgresql&logoColor=white)
 ![React](https://img.shields.io/badge/React-18_%2B_TypeScript-61DAFB?logo=react&logoColor=black)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?logo=tailwindcss&logoColor=white)
 ![Terraform](https://img.shields.io/badge/IaC-Terraform_AWS-7B42BC?logo=terraform&logoColor=white)
 
 InvoiceFlow AI is an end-to-end Accounts Payable (AP) and GST compliance automation engine built for Indian SMBs. It ingests vendor invoices across multiple channels, extracts structured GST fields via confidence-routed vision LLMs, enforces deterministic Indian statutory and 3-way PO/GRN validation in paise-exact integer arithmetic, scores vendor amount anomalies with `scikit-learn`, forecasts weekly cash flow, and exports approved vouchers directly to TallyPrime XML or Zoho Books.
+
+### Why InvoiceFlow AI?
+- **Deterministic Compliance, Probabilistic Extraction**: LLMs extract fields, but all GSTIN Mod-36 checksums, CGST/SGST vs. IGST math, TDS, Section 17(5) ITC, and 3-way PO/GRN checks run in zero-LLM, paise-exact integer arithmetic (`1 INR = 100 paise`).
+- **Confidence-Routed Cost Control**: Starts with a fast model (`LLM_MODEL_FAST`) and escalates to a stronger model (`LLM_MODEL_STRONG`) only when field confidence falls below `LLM_ESCALATION_THRESHOLD`.
+- **Active Learning Vendor Memory**: Human review edits are embedded as `VendorCorrection` vectors in `pgvector` and injected as few-shot hints on future invoices from the same vendor.
+- **Defense-in-Depth & Tamper-Evident Audits**: Magic-byte + EICAR/ELF file guard, prompt-injection detection/redaction, Fernet field encryption, RBAC, and a SHA-256 hash-chained `audit_logs` table.
+- **Operator-First Workspace**: Keyboard-driven Review Queue (`J`/`K`/`A`/`R`/`E`), global Command Palette (`Ctrl+K`), GSTR-2B reconciliation, NEFT/UPI payment batching, and an org-scoped AP Copilot.
 
 ---
 
@@ -17,6 +25,7 @@ InvoiceFlow AI is an end-to-end Accounts Payable (AP) and GST compliance automat
 
 - [Architecture](#architecture)
 - [Core Engineering Capabilities](#core-engineering-capabilities)
+- [Frontend Workspace](#frontend-workspace)
 - [Repository Structure](#repository-structure)
 - [Quick Start (Docker)](#quick-start-docker)
 - [Local Development Setup](#local-development-setup)
@@ -34,17 +43,17 @@ InvoiceFlow AI orchestrates every invoice through a 6-node [LangGraph state mach
 
 ```mermaid
 flowchart LR
-    IN[PDF / Image / ZIP / IMAP / WhatsApp] --> FG[File Guard & Malware Hook\nMIME + Magic Bytes + EICAR/ELF]
-    FG --> N1[1. Ingestion Node]
-    N1 --> N2[2. Extraction Agent\nPreprocess + Model Routing + Vendor Memory]
-    N2 --> N3[3. Deterministic Validation\nGSTIN Mod-36 + Paise Math + 3-Way PO/GRN + Injection Guard]
-    N3 --> N4[4. Anomaly Agent\nIsolation Forest / Z-Score + Sanitized LLM]
-    N4 --> N5[5. Decision Agent\nConfidence, Anomaly, Amount & SLA Rules]
-    N5 -->|Auto-Approved| N6[6. Export Node\nMockTally XML / Tally HTTP / Zoho OAuth2]
-    N5 -->|Flagged / Injection / Over Slab| HR[Human Review Queue\nEdit / Approve / Reject]
+    IN["PDF / Image / ZIP / IMAP / WhatsApp"] --> FG["File Guard & Malware Hook\nMIME + Magic Bytes + EICAR/ELF"]
+    FG --> N1["1. Ingestion Node"]
+    N1 --> N2["2. Extraction Agent\nPreprocess + Model Routing + Vendor Memory"]
+    N2 --> N3["3. Deterministic Validation\nGSTIN Mod-36 + Paise Math + 3-Way PO/GRN + Injection Guard"]
+    N3 --> N4["4. Anomaly Agent\nIsolation Forest / Z-Score + Sanitized LLM"]
+    N4 --> N5["5. Decision Agent\nConfidence, Anomaly, Amount & SLA Rules"]
+    N5 -->|Auto-Approved| N6["6. Export Node\nMockTally XML / Tally HTTP / Zoho OAuth2"]
+    N5 -->|Flagged / Injection / Over Slab| HR["Human Review Queue\nEdit / Approve / Reject"]
     HR -->|Approved| N6
-    N1 & N2 & N3 & N4 & N5 & N6 -.-> AL[(PostgreSQL 16 + pgvector\nSHA-256 Hash-Chained audit_logs)]
-    N1 & N2 & N3 & N4 & N5 & N6 -.-> LF[Self-Hosted Langfuse]
+    N1 & N2 & N3 & N4 & N5 & N6 -.-> AL[("PostgreSQL 16 + pgvector\nSHA-256 Hash-Chained audit_logs")]
+    N1 & N2 & N3 & N4 & N5 & N6 -.-> LF["Self-Hosted Langfuse"]
 ```
 
 ### Pipeline Execution Flow
@@ -61,7 +70,7 @@ flowchart LR
 
 | Domain | Implementation Details | Source |
 | :--- | :--- | :--- |
-| **Multi-Channel Ingestion** | Single/ZIP PDF, PNG, JPG uploads; IMAP mailbox polling; WhatsApp Business webhook (`GET`/`POST`) | [`app/api/invoices.py`](backend/app/api/invoices.py), [`app/api/channels.py`](backend/app/api/channels.py) |
+| **Multi-Channel Ingestion** | Single/ZIP PDF, PNG, JPG uploads (20 MB limit); IMAP mailbox polling; WhatsApp Business webhook (`GET`/`POST`) | [`app/api/invoices.py`](backend/app/api/invoices.py), [`app/api/channels.py`](backend/app/api/channels.py) |
 | **Provider-Agnostic LLM Routing** | Swappable `GeminiProvider`, `OpenAIProvider`, `AnthropicProvider`, and `OllamaProvider` with INR/USD token telemetry | [`app/services/llm.py`](backend/app/services/llm.py) |
 | **Active Learning Memory** | Stores human review edits as `VendorCorrection` embeddings in `pgvector` and injects top cosine-similarity hints into extraction | [`app/services/vendor_memory.py`](backend/app/services/vendor_memory.py) |
 | **India GST & Compliance** | 15-char GSTIN Mod-36 checksum, HSN/SAC & 64-char IRN regex, GST slab checks (`0/3/5/12/18/28%`), GSTR-2B JSON reconciliation, Section 17(5) blocked ITC, TDS (`194I/194J/194C/194Q`), MSME 43B(h) | [`app/agents/validation.py`](backend/app/agents/validation.py), [`app/services/compliance.py`](backend/app/services/compliance.py) |
@@ -73,11 +82,24 @@ flowchart LR
 
 ---
 
+## Frontend Workspace
+
+Built with **React 18**, **TypeScript**, **Vite**, **Tailwind CSS**, **Recharts**, and **Lucide** icons ([`frontend/src/pages/`](frontend/src/pages/)):
+
+- **Dashboard (`DashboardPage`)**: AP spend KPIs, savings vs. manual processing, LLM cost telemetry, and 8-week cash-flow forecast charts.
+- **Invoices & Detail (`InvoicesPage`, `InvoiceDetailPage`)**: Multi-file/ZIP upload, extraction confidence breakdown, line-item view, audit trail, and Tally/Zoho export status.
+- **Review Queue (`ReviewQueuePage`)**: Split-pane verification workflow with keyboard shortcuts (`J`/`K` navigate, `A` approve, `R` reject, `E` edit) that feed `VendorCorrection` active learning.
+- **Compliance & Procurement (`GSTR2BPage`, `PurchaseOrdersPage`, `VendorsPage`)**: GSTR-2B JSON reconciliation, 3-way PO/GRN matching, and vendor MSME/risk management.
+- **Payments, Reports & Copilot (`PaymentsPage`, `ReportsPage`, `CopilotPage`)**: NEFT/UPI batch generation, downloadable GST/AP reports, and natural-language spend Q&A.
+- **Admin & Settings (`AdminPage`, `SettingsPage`)**: Approval slabs, RBAC user management, audit-chain verification, and integration configuration, plus a global **Command Palette (`Ctrl+K`)**.
+
+---
+
 ## Repository Structure
 
 ```text
 InvoiceFlow AI/
-├── architecture/                 # Detailed system, pipeline, data, security, compliance & frontend specs
+├── architecture/                 # System, pipeline, data, security, compliance & frontend specs
 ├── backend/
 │   ├── alembic/                  # Database migrations (001–004)
 │   ├── app/
@@ -100,7 +122,7 @@ InvoiceFlow AI/
 │   │   ├── api/                  # Typed API client
 │   │   ├── components/           # Layout, Command Palette (Ctrl+K), StatusBadge
 │   │   ├── context/              # AuthContext
-│   │   ├── pages/                # Dashboard, Invoices, Review Queue (J/K/A/R/E shortcuts), GSTR-2B, POs, Payments, Copilot, Admin
+│   │   ├── pages/                # 13 SPA pages (Dashboard, Invoices, Review Queue, GSTR-2B, POs, etc.)
 │   │   └── utils/                # INR formatting utilities
 │   ├── Dockerfile
 │   ├── nginx.conf
@@ -111,7 +133,7 @@ InvoiceFlow AI/
 │   ├── live-test-report.md       # End-to-end live browser verification report
 │   └── screenshots/              # UI & security verification captures
 ├── docker-compose.yml            # PostgreSQL (pgvector), FastAPI API, React/Nginx frontend, Langfuse
-├── Makefile                      # Standardized dev, test, lint, typecheck, and eval commands
+├── Makefile                      # Standardized dev, test, lint, typecheck, seed, and eval commands
 └── .env.example                  # Environment configuration template
 ```
 
@@ -125,19 +147,29 @@ InvoiceFlow AI/
 
 ### 1. Configure Environment
 ```bash
+# Linux/macOS
 cp .env.example .env
+
+# Windows PowerShell
+Copy-Item .env.example .env
 ```
 Edit `.env` and set your LLM credentials and secrets (at minimum `LLM_API_KEY` or `GEMINI_API_KEY`, plus `JWT_SECRET_KEY` for non-dev environments).
 
 ### 2. Start the Stack
 ```bash
-make up
+make up        # or: make demo
 ```
 This builds and starts:
-- **PostgreSQL 16 (`pgvector`)** on port `5433`
+- **PostgreSQL 16 (`pgvector`)** on `localhost:5433`
 - **FastAPI Backend** on `http://localhost:8000` (automatically runs `alembic upgrade head` and `scripts/seed.py`)
 - **React Frontend (Nginx)** on `http://localhost:5173`
 - **Langfuse Observability** on `http://localhost:3001`
+
+Useful lifecycle commands:
+```bash
+make logs      # Tail container logs
+make down      # Stop and remove containers
+```
 
 ### 3. Access the Application
 - **Web UI**: `http://localhost:5173`
@@ -157,7 +189,7 @@ This builds and starts:
 
 ## Local Development Setup
 
-For active backend/frontend development outside Docker (requires a running PostgreSQL instance with `pgvector` or configuring `DATABASE_URL`):
+For active backend/frontend development outside Docker, you need PostgreSQL 16 with `pgvector`. You can spin up only the database via Docker (`docker compose up -d db`, exposed on `localhost:5433`) and point `DATABASE_URL` to it in `.env`.
 
 ### Backend
 ```bash
@@ -175,7 +207,8 @@ uvicorn app.main:app --reload --port 8000
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev      # Vite dev server
+npm run build    # TypeScript check (tsc) + production bundle
 ```
 
 ---
@@ -187,9 +220,9 @@ All runtime configuration is managed via Pydantic `Settings` in [`backend/app/co
 | Group | Variables | Notes / Defaults |
 | :--- | :--- | :--- |
 | **Database** | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL` | Defaults to `pgvector/pgvector:pg16` |
-| **Security** | `JWT_SECRET_KEY`, `JWT_EXPIRE_MINUTES`, `FIELD_ENCRYPTION_KEY`, `CORS_ORIGINS` | `JWT_EXPIRE_MINUTES=1440`; Fernet key optional (derives from `JWT_SECRET_KEY` if unset) |
-| **LLM Routing** | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL_FAST`, `LLM_MODEL_STRONG`, `LLM_ESCALATION_THRESHOLD`, `OLLAMA_BASE_URL`, `USD_TO_INR_RATE` | `LLM_PROVIDER=gemini`, `LLM_MODEL_STRONG=gemini-3.5-flash`, escalation `< 0.80` |
-| **Decision Thresholds** | `DEFAULT_CONFIDENCE_THRESHOLD`, `DEFAULT_ANOMALY_THRESHOLD`, `DEFAULT_MAX_AUTO_APPROVE_PAISE`, `MANUAL_INVOICE_COST_PAISE` | Confidence `0.85`, Anomaly `0.65`, Auto-approve cap `10000000` paise (`₹1,00,000.00`) |
+| **Security** | `JWT_SECRET_KEY`, `JWT_EXPIRE_MINUTES`, `FIELD_ENCRYPTION_KEY`, `RATE_LIMIT_PER_MINUTE`, `MAX_UPLOAD_SIZE_BYTES`, `CORS_ORIGINS` | `JWT_EXPIRE_MINUTES=1440`, `RATE_LIMIT_PER_MINUTE=120`, max upload `20 MB`; Fernet key derives from `JWT_SECRET_KEY` if unset |
+| **LLM Routing** | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL_FAST`, `LLM_MODEL_STRONG`, `LLM_ESCALATION_THRESHOLD`, `OLLAMA_BASE_URL`, `USD_TO_INR_RATE` | `LLM_PROVIDER=gemini`, `LLM_MODEL_FAST=gemini-3.5-flash-lite`, `LLM_MODEL_STRONG=gemini-3.5-flash`, escalation `< 0.80` |
+| **Decision Thresholds** | `DEFAULT_CONFIDENCE_THRESHOLD`, `DEFAULT_ANOMALY_THRESHOLD`, `DEFAULT_MAX_AUTO_APPROVE_PAISE`, `DEFAULT_PO_TOLERANCE_PCT`, `MANUAL_INVOICE_COST_PAISE` | Confidence `0.85`, Anomaly `0.65`, Auto-approve cap `10000000` paise (`₹1,00,000.00`), PO tolerance `5.0%` |
 | **Integrations** | `IMAP_*`, `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REDIRECT_URI`, `TALLY_HTTP_URL`, `WHATSAPP_*`, `RAZORPAY_*` | Optional; `MockTally` XML export works out-of-the-box |
 | **Auth & Alerts** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SLACK_WEBHOOK_URL`, `SMTP_*` | Optional Google Sign-In and Slack/SMTP notifications |
 | **Observability** | `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Defaults to `http://langfuse:3000` inside Compose |
