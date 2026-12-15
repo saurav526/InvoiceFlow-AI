@@ -45,6 +45,7 @@ export const App: React.FC = () => {
             <Route path="invoices" element={<InvoicesPage />} />
             <Route path="invoices/:id" element={<InvoiceDetailPage />} />
             <Route path="review-queue" element={<ReviewQueuePage />} />
+            <Route path="review" element={<Navigate to="/review-queue" replace />} />
             <Route path="vendors" element={<VendorsPage />} />
             <Route path="purchase-orders" element={<PurchaseOrdersPage />} />
             <Route path="gstr2b" element={<GSTR2BPage />} />
@@ -53,6 +54,7 @@ export const App: React.FC = () => {
             <Route path="copilot" element={<CopilotPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<AdminPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </BrowserRouter>

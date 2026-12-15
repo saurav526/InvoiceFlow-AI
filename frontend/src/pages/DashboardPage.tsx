@@ -14,7 +14,6 @@ import {
   CheckCircle2,
   Clock,
   FileCheck2,
-  IndianRupee,
   UploadCloud,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -164,7 +163,6 @@ export const DashboardPage: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-1 text-sm font-semibold text-slate-700" title={formatINR(data?.total_spend_paise ?? 0)}>
-            <IndianRupee className="h-4 w-4" />
             {formatINRCompact(data?.total_spend_paise ?? 0)} ({formatINR(data?.total_spend_paise ?? 0)})
           </div>
         </div>
@@ -204,7 +202,11 @@ export const DashboardPage: React.FC = () => {
           8-Week Cash-Flow Payables Forecast
         </h2>
         <p className="text-xs text-slate-500 mb-4">
-          Upcoming weekly payables & crunch risk ({cashFlow?.crunch_weeks?.length ?? 0} crunch weeks)
+          Upcoming weekly payables & crunch risk (
+          {(cashFlow?.crunch_weeks?.length ?? 0) === 1
+            ? "1 crunch week"
+            : `${cashFlow?.crunch_weeks?.length ?? 0} crunch weeks`}
+          )
         </p>
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">

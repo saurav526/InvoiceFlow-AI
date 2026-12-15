@@ -108,7 +108,7 @@ export const GSTR2BPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border overflow-hidden shadow-sm">
+      <div className="bg-white rounded-xl border overflow-x-auto shadow-sm">
         <table className="w-full text-left text-sm border-collapse">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
             <tr>

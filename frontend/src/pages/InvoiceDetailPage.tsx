@@ -80,14 +80,19 @@ export const InvoiceDetailPage: React.FC = () => {
     if (!id) return;
     let revoked = false;
     let createdUrl: string | null = null;
-    api.fetchInvoiceFileBlobUrl(Number(id)).then((url) => {
-      if (revoked) {
-        URL.revokeObjectURL(url);
-      } else {
-        createdUrl = url;
-        setFileUrl(url);
-      }
-    });
+    api
+      .fetchInvoiceFileBlobUrl(Number(id))
+      .then((url) => {
+        if (revoked) {
+          URL.revokeObjectURL(url);
+        } else {
+          createdUrl = url;
+          setFileUrl(url);
+        }
+      })
+      .catch(() => {
+        if (!revoked) setFileUrl(null);
+      });
     return () => {
       revoked = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
@@ -417,17 +422,17 @@ export const InvoiceDetailPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-slate-600">{invoice.validation_results.gstin_message}</div>
-                {invoice.validation_results.arithmetic_errors.map((e, i) => (
+                {(invoice.validation_results.arithmetic_errors || []).map((e, i) => (
                   <div key={i} className="text-rose-600">
                     • {e}
                   </div>
                 ))}
-                {invoice.validation_results.duplicate_reasons.map((e, i) => (
+                {(invoice.validation_results.duplicate_reasons || []).map((e, i) => (
                   <div key={i} className="text-rose-600">
                     • {e}
                   </div>
                 ))}
-                {invoice.validation_results.date_errors.map((e, i) => (
+                {(invoice.validation_results.date_errors || []).map((e, i) => (
                   <div key={i} className="text-rose-600">
                     • {e}
                   </div>

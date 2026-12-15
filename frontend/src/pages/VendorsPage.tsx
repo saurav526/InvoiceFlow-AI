@@ -72,7 +72,7 @@ export const VendorsPage: React.FC = () => {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-sm">
         <table className="w-full text-left border-collapse text-sm">
           <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
             <tr>
