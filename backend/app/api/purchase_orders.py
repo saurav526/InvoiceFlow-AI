@@ -65,19 +65,24 @@ class GRNRead(BaseModel):
 @router.get("/purchase-orders", response_model=list[PORead])
 def list_purchase_orders(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[PurchaseOrder]:
-    """List all purchase orders."""
-    return db.query(PurchaseOrder).order_by(PurchaseOrder.created_at.desc()).all()
+    """List purchase orders scoped to the current user's organization."""
+    return (
+        db.query(PurchaseOrder)
+        .filter(PurchaseOrder.organization_id == current_user.organization_id)
+        .order_by(PurchaseOrder.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/purchase-orders", response_model=PORead, status_code=status.HTTP_201_CREATED)
 def create_purchase_order(
     payload: POCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> PurchaseOrder:
-    """Create a new purchase order."""
+    """Create a new purchase order for the current user's organization."""
     if (
         db.query(PurchaseOrder)
         .filter(PurchaseOrder.po_number == payload.po_number.strip())
@@ -85,6 +90,7 @@ def create_purchase_order(
     ):
         raise HTTPException(status_code=409, detail="PO number already exists")
     po = PurchaseOrder(
+        organization_id=current_user.organization_id,
         po_number=payload.po_number.strip(),
         vendor_id=payload.vendor_id,
         expected_amount=payload.expected_amount,
@@ -99,20 +105,34 @@ def create_purchase_order(
 @router.get("/goods-receipts", response_model=list[GRNRead])
 def list_goods_receipts(
     db: Session = Depends(get_db),
-    _user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
 ) -> list[GoodsReceipt]:
-    """List all goods receipt notes."""
-    return db.query(GoodsReceipt).order_by(GoodsReceipt.created_at.desc()).all()
+    """List goods receipt notes scoped to the current user's organization."""
+    return (
+        db.query(GoodsReceipt)
+        .join(PurchaseOrder, GoodsReceipt.po_id == PurchaseOrder.id)
+        .filter(PurchaseOrder.organization_id == current_user.organization_id)
+        .order_by(GoodsReceipt.created_at.desc())
+        .all()
+    )
 
 
 @router.post("/goods-receipts", response_model=GRNRead, status_code=status.HTTP_201_CREATED)
 def create_goods_receipt(
     payload: GRNCreate,
     db: Session = Depends(get_db),
-    _user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
+    current_user: User = Depends(require_roles(UserRole.ADMIN, UserRole.ACCOUNTANT)),
 ) -> GoodsReceipt:
-    """Create a new Goods Receipt Note linked to a PO."""
-    if db.get(PurchaseOrder, payload.po_id) is None:
+    """Create a new Goods Receipt Note linked to a PO in the user's organization."""
+    po = (
+        db.query(PurchaseOrder)
+        .filter(
+            PurchaseOrder.id == payload.po_id,
+            PurchaseOrder.organization_id == current_user.organization_id,
+        )
+        .first()
+    )
+    if po is None:
         raise HTTPException(status_code=404, detail="Purchase Order not found")
     grn = GoodsReceipt(
         grn_number=payload.grn_number.strip(),
