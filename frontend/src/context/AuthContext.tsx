@@ -38,8 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.login(email, password);
     setToken(res.access_token);
-    const profile = await api.me();
-    setUser(profile);
+    setUser(res.user ?? (await api.me()));
   }, []);
 
   const signup = useCallback(
@@ -51,8 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }) => {
       const res = await api.signup(payload);
       setToken(res.access_token);
-      const profile = await api.me();
-      setUser(profile);
+      setUser(res.user ?? (await api.me()));
     },
     []
   );
@@ -60,8 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const googleLogin = useCallback(async (idToken: string) => {
     const res = await api.googleLogin(idToken);
     setToken(res.access_token);
-    const profile = await api.me();
-    setUser(profile);
+    setUser(res.user ?? (await api.me()));
   }, []);
 
   const logout = useCallback(async () => {

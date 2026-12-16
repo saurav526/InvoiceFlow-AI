@@ -61,8 +61,7 @@ def signup(
         monthly_invoice_limit=PLAN_LIMITS["free"],
     )
     db.add(org)
-    db.commit()
-    db.refresh(org)
+    db.flush()
 
     user = User(
         organization_id=org.id,
@@ -72,8 +71,7 @@ def signup(
         role=UserRole.OWNER.value,
     )
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    db.flush()
 
     record_user_activity(
         db=db,
@@ -85,7 +83,7 @@ def signup(
         details={"organization": org.name, "role": user.role},
     )
     token = create_access_token(subject=user.email, role=user.role)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, user=UserRead.model_validate(user))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -124,7 +122,7 @@ def login(
         request=request,
     )
     token = create_access_token(subject=user.email, role=user.role)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, user=UserRead.model_validate(user))
 
 
 @router.post("/logout")
@@ -223,7 +221,7 @@ def google_signin(
         request=request,
     )
     token = create_access_token(subject=user.email, role=user.role)
-    return TokenResponse(access_token=token)
+    return TokenResponse(access_token=token, user=UserRead.model_validate(user))
 
 
 @router.get("/me", response_model=UserRead)

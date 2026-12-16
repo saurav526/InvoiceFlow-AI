@@ -63,7 +63,7 @@ async function request<T>(
 
 export const api = {
   login: (email: string, password: string) =>
-    request<{ access_token: string; token_type: string }>("/auth/login", {
+    request<{ access_token: string; token_type: string; user?: User }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
@@ -74,7 +74,7 @@ export const api = {
     full_name: string;
     organization_name: string;
   }) =>
-    request<{ access_token: string; token_type: string }>("/auth/signup", {
+    request<{ access_token: string; token_type: string; user?: User }>("/auth/signup", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -84,7 +84,7 @@ export const api = {
   googleConfig: () => request<{ enabled: boolean; client_id: string | null }>("/auth/google/config"),
 
   googleLogin: (id_token: string, organization_name?: string) =>
-    request<{ access_token: string; token_type: string }>("/auth/google", {
+    request<{ access_token: string; token_type: string; user?: User }>("/auth/google", {
       method: "POST",
       body: JSON.stringify({ id_token, organization_name }),
     }),

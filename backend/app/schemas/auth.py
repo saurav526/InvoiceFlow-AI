@@ -10,13 +10,6 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class TokenResponse(BaseModel):
-    """JWT access token response."""
-
-    access_token: str
-    token_type: str = "bearer"
-
-
 class UserRead(BaseModel):
     """Public representation of an authenticated user."""
 
@@ -28,3 +21,11 @@ class UserRead(BaseModel):
     full_name: str
     role: str
     is_active: bool
+
+
+class TokenResponse(BaseModel):
+    """JWT access token response."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserRead | None = None
