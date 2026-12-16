@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, getToken, setToken } from "../api/client";
 import type { User } from "../types";
 
@@ -35,33 +35,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     const res = await api.login(email, password);
     setToken(res.access_token);
     const profile = await api.me();
     setUser(profile);
-  };
+  }, []);
 
-  const signup = async (payload: {
-    email: string;
-    password: string;
-    full_name: string;
-    organization_name: string;
-  }) => {
-    const res = await api.signup(payload);
-    setToken(res.access_token);
-    const profile = await api.me();
-    setUser(profile);
-  };
+  const signup = useCallback(
+    async (payload: {
+      email: string;
+      password: string;
+      full_name: string;
+      organization_name: string;
+    }) => {
+      const res = await api.signup(payload);
+      setToken(res.access_token);
+      const profile = await api.me();
+      setUser(profile);
+    },
+    []
+  );
 
-  const googleLogin = async (idToken: string) => {
+  const googleLogin = useCallback(async (idToken: string) => {
     const res = await api.googleLogin(idToken);
     setToken(res.access_token);
     const profile = await api.me();
     setUser(profile);
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       if (getToken()) {
         await api.logout();
@@ -72,7 +75,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       setUser(null);
     }
-  };
+  }, []);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, signup, googleLogin, logout }}>

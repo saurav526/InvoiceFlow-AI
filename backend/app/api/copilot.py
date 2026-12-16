@@ -154,7 +154,7 @@ def ask_copilot(
         "GST, invoices, vendors, payments, and InvoiceFlow AI features.\n"
         f"Latest user prompt: {payload.question}"
     )
-    route_res = llm.generate_text(route_prompt)
+    route_res = llm.generate_text(route_prompt, max_output_tokens=512, fast=True)
     routed = _parse_route_json(route_res.data)
 
     if routed["mode"] != "sql":
@@ -165,7 +165,9 @@ def ask_copilot(
                 f"vendors, payments, and InvoiceFlow AI features ({APP_FEATURES_SUMMARY}).\n"
                 f"Conversation history:\n{history_text}\n"
                 "Respond directly to this user prompt (or politely explain your limitation "
-                f"if out of scope): {payload.question}"
+                f"if out of scope): {payload.question}",
+                max_output_tokens=512,
+                fast=True,
             )
             reply = reply_res.data
             total_cost = round(route_res.cost_inr + reply_res.cost_inr, 4)
@@ -192,17 +194,24 @@ def ask_copilot(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Query execution error: {exc}") from exc
 
+    if not rows:
+        return {
+            "answer": "No matching records were found in your organization's database for that question.",
+            "sql": safe_sql,
+            "rows": [],
+            "cost_inr": round(route_res.cost_inr, 4),
+        }
+
     answer_prompt = (
         "Answer the user's exact question concisely using ONLY these database rows and "
-        "conversation history. If rows is empty, clearly state that no matching records were "
-        "found in the database for their question. Convert any _paise amounts to Indian Rupees "
+        "conversation history. Convert any _paise amounts to Indian Rupees "
         "(₹, divide by 100, Indian comma grouping).\n"
         f"Conversation history:\n{history_text}\n"
         f"Question: {payload.question}\n"
         f"SQL: {safe_sql}\n"
-        f"Rows: {json.dumps(rows, default=str)}"
+        f"Rows: {json.dumps(rows[:25], default=str)}"
     )
-    ans_res = llm.generate_text(answer_prompt)
+    ans_res = llm.generate_text(answer_prompt, max_output_tokens=512, fast=True)
 
     return {
         "answer": ans_res.data,

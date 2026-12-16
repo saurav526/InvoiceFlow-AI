@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Sparkles } from "lucide-react";
 import { api } from "../api/client";
@@ -20,6 +20,18 @@ declare global {
   }
 }
 
+const GOOGLE_CLIENT_ID_CACHE_KEY = "invoiceflow_google_client_id";
+
+function getInitialGoogleClientId(): string | null {
+  const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
+  if (envId) return envId;
+  try {
+    return sessionStorage.getItem(GOOGLE_CLIENT_ID_CACHE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export const LoginPage: React.FC = () => {
   const { login, signup, googleLogin } = useAuth();
   const navigate = useNavigate();
@@ -28,52 +40,95 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [orgName, setOrgName] = useState("");
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [googleClientId, setGoogleClientId] = useState<string | null>(getInitialGoogleClientId);
+  const [googleConfigLoading, setGoogleConfigLoading] = useState<boolean>(
+    () => getInitialGoogleClientId() === null
+  );
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const googleLoginRef = useRef(googleLogin);
+  googleLoginRef.current = googleLogin;
 
   useEffect(() => {
+    let active = true;
     api
       .googleConfig()
       .then((cfg) => {
+        if (!active) return;
         if (cfg.enabled && cfg.client_id) {
           setGoogleClientId(cfg.client_id);
+          try {
+            sessionStorage.setItem(GOOGLE_CLIENT_ID_CACHE_KEY, cfg.client_id);
+          } catch {
+            // ignore storage errors
+          }
+        } else if (!import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+          setGoogleClientId(null);
+          try {
+            sessionStorage.removeItem(GOOGLE_CLIENT_ID_CACHE_KEY);
+          } catch {
+            // ignore
+          }
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setGoogleConfigLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
     if (!googleClientId) return;
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.onload = () => {
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const initGoogleButton = () => {
+      if (cancelled) return false;
       const target = document.getElementById("google-signin-btn");
-      if (window.google && target) {
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: async (resp) => {
-            try {
-              await googleLogin(resp.credential);
-              navigate("/");
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Google Sign-In failed");
-            }
-          },
-        });
-        window.google.accounts.id.renderButton(target, {
-          theme: "outline",
-          size: "large",
-          width: 360,
-        });
-      }
+      if (!window.google?.accounts?.id || !target) return false;
+      target.innerHTML = "";
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp) => {
+          setError(null);
+          setGoogleSigningIn(true);
+          try {
+            await googleLoginRef.current(resp.credential);
+            navigate("/");
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Google Sign-In failed");
+          } finally {
+            setGoogleSigningIn(false);
+          }
+        },
+      });
+      window.google.accounts.id.renderButton(target, {
+        theme: "outline",
+        size: "large",
+        width: 360,
+      });
+      return true;
     };
-    document.body.appendChild(script);
+
+    if (!initGoogleButton()) {
+      let attempts = 0;
+      timer = window.setInterval(() => {
+        attempts += 1;
+        if (initGoogleButton() || attempts >= 100) {
+          if (timer !== undefined) window.clearInterval(timer);
+        }
+      }, 100);
+    }
+
     return () => {
-      document.body.removeChild(script);
+      cancelled = true;
+      if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [googleClientId, googleLogin, navigate]);
+  }, [googleClientId, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,42 +268,24 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        <div className="mt-5 pt-5 border-t border-slate-100 space-y-3">
-          <div className="text-center text-xs text-slate-400 uppercase tracking-wide">or</div>
-          {googleClientId ? (
-            <div id="google-signin-btn" className="flex justify-center" />
-          ) : (
-            <button
-              type="button"
-              onClick={() =>
-                setError(
-                  "Google Sign-In requires GOOGLE_CLIENT_ID in .env. Use email Sign In or Create Account."
-                )
-              }
-              className="w-full py-2.5 px-4 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium flex items-center justify-center gap-2 transition"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                />
-              </svg>
-              Continue with Google
-            </button>
-          )}
-        </div>
+        {(googleClientId || googleConfigLoading) && (
+          <div className="mt-5 pt-5 border-t border-slate-100 space-y-3">
+            <div className="text-center text-xs text-slate-400 uppercase tracking-wide">or</div>
+            {googleSigningIn ? (
+              <div className="w-full py-2.5 px-4 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 text-sm font-medium flex items-center justify-center gap-2">
+                <span className="h-4 w-4 rounded-full border-2 border-slate-300 border-t-indigo-600 animate-spin" />
+                Signing in with Google...
+              </div>
+            ) : googleClientId ? (
+              <div id="google-signin-btn" className="flex justify-center min-h-[40px]" />
+            ) : (
+              <div className="w-full py-2.5 px-4 rounded-lg border border-slate-200 bg-slate-50 text-slate-500 text-sm font-medium flex items-center justify-center gap-2">
+                <span className="h-4 w-4 rounded-full border-2 border-slate-300 border-t-slate-500 animate-spin" />
+                Loading Google Sign-In...
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

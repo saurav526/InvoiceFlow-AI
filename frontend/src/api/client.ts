@@ -20,7 +20,11 @@ export function setToken(token: string | null): void {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 45000
+): Promise<T> {
   const token = getToken();
   const headers = new Headers(init.headers);
   if (token) {
@@ -30,7 +34,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const resp = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  let resp: Response;
+  try {
+    resp = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+      signal: init.signal ?? controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new Error("Request timed out. The server may be waking up—please try again.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
   if (!resp.ok) {
     const errBody = await resp.json().catch(() => ({ detail: resp.statusText }));
     throw new Error(errBody.detail || `Request failed (${resp.status})`);

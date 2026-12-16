@@ -3,6 +3,7 @@
 import base64
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Generic, Protocol, TypeVar
 
 import httpx
@@ -47,7 +48,9 @@ class LLMProvider(Protocol):
     ) -> LLMResult[ExtractedInvoiceData]:
         """Extract structured invoice data from PDF/image bytes."""
 
-    def generate_text(self, prompt: str) -> LLMResult[str]:
+    def generate_text(
+        self, prompt: str, max_output_tokens: int = 1536, fast: bool = False
+    ) -> LLMResult[str]:
         """Generate a short text response."""
 
 
@@ -100,14 +103,33 @@ class GeminiProvider:
             model_name=self._model,
         )
 
-    def generate_text(self, prompt: str) -> LLMResult[str]:
+    def generate_text(
+        self, prompt: str, max_output_tokens: int = 1536, fast: bool = False
+    ) -> LLMResult[str]:
         from google.genai import types
 
-        response = self._client.models.generate_content(
-            model=self._model,
-            contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=1536),
-        )
+        cfg_kwargs: dict[str, Any] = {
+            "temperature": 0.2,
+            "max_output_tokens": max_output_tokens,
+        }
+        if fast and hasattr(types, "ThinkingConfig"):
+            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+
+        try:
+            response = self._client.models.generate_content(
+                model=self._model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
+        except Exception:
+            if "thinking_config" not in cfg_kwargs:
+                raise
+            cfg_kwargs.pop("thinking_config", None)
+            response = self._client.models.generate_content(
+                model=self._model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**cfg_kwargs),
+            )
         usage = getattr(response, "usage_metadata", None)
         in_tok = int(getattr(usage, "prompt_token_count", 0) or 0)
         out_tok = int(getattr(usage, "candidates_token_count", 0) or 0)
@@ -175,7 +197,9 @@ class OpenAIProvider:
             model_name=self._model,
         )
 
-    def generate_text(self, prompt: str) -> LLMResult[str]:
+    def generate_text(
+        self, prompt: str, max_output_tokens: int = 1536, fast: bool = False
+    ) -> LLMResult[str]:
         resp = httpx.post(
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {self._api_key}"},
@@ -183,7 +207,7 @@ class OpenAIProvider:
                 "model": self._model,
                 "messages": [{"role": "user", "content": prompt}],
                 "temperature": 0.2,
-                "max_tokens": 1536,
+                "max_tokens": max_output_tokens,
             },
             timeout=30.0,
         )
@@ -258,13 +282,15 @@ class AnthropicProvider:
             model_name=self._model,
         )
 
-    def generate_text(self, prompt: str) -> LLMResult[str]:
+    def generate_text(
+        self, prompt: str, max_output_tokens: int = 1536, fast: bool = False
+    ) -> LLMResult[str]:
         resp = httpx.post(
             "https://api.anthropic.com/v1/messages",
             headers={"x-api-key": self._api_key, "anthropic-version": "2023-06-01"},
             json={
                 "model": self._model,
-                "max_tokens": 1536,
+                "max_tokens": max_output_tokens,
                 "messages": [{"role": "user", "content": prompt}],
             },
             timeout=30.0,
@@ -323,7 +349,9 @@ class OllamaProvider:
             model_name=self._model,
         )
 
-    def generate_text(self, prompt: str) -> LLMResult[str]:
+    def generate_text(
+        self, prompt: str, max_output_tokens: int = 1536, fast: bool = False
+    ) -> LLMResult[str]:
         resp = httpx.post(
             f"{self._base_url}/api/generate",
             json={"model": self._model, "prompt": prompt, "stream": False},
@@ -340,12 +368,10 @@ class OllamaProvider:
         )
 
 
-def get_llm_provider(model_override: str | None = None) -> LLMProvider:
-    """Instantiate configured LLM provider from .env settings (fails loudly if unconfigured)."""
-    settings = get_settings()
-    provider = settings.llm_provider.lower().strip()
-    model = model_override or settings.resolved_model_fast
-    api_key = settings.resolved_llm_api_key
+@lru_cache(maxsize=8)
+def _build_provider(
+    provider: str, model: str, api_key: str, ollama_base_url: str
+) -> LLMProvider:
     if provider == "gemini":
         return GeminiProvider(api_key=api_key, model=model)
     if provider == "openai":
@@ -353,8 +379,17 @@ def get_llm_provider(model_override: str | None = None) -> LLMProvider:
     if provider == "anthropic":
         return AnthropicProvider(api_key=api_key, model=model)
     if provider == "ollama":
-        return OllamaProvider(base_url=settings.ollama_base_url, model=model)
-    raise ValueError(f"Unsupported LLM_PROVIDER: {settings.llm_provider}")
+        return OllamaProvider(base_url=ollama_base_url, model=model)
+    raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")
+
+
+def get_llm_provider(model_override: str | None = None) -> LLMProvider:
+    """Instantiate configured LLM provider from .env settings (fails loudly if unconfigured)."""
+    settings = get_settings()
+    provider = settings.llm_provider.lower().strip()
+    model = model_override or settings.resolved_model_fast
+    api_key = settings.resolved_llm_api_key
+    return _build_provider(provider, model, api_key, settings.ollama_base_url)
 
 
 def extract_with_model_routing(
