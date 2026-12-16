@@ -21,26 +21,61 @@ import { useAuth } from "../context/AuthContext";
 import type { DashboardAnalytics } from "../types";
 import { formatINR, formatINRCompact } from "../utils/currency";
 
+function readSessionCache<T>(key: string): T | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionCache(key: string, value: unknown): void {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
-  const [data, setData] = useState<DashboardAnalytics | null>(null);
-  const [cashFlow, setCashFlow] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const orgKey = user?.id ?? "default";
+  const dashCacheKey = `invoiceflow_dash_${orgKey}`;
+  const cfCacheKey = `invoiceflow_cf_${orgKey}`;
+
+  const [data, setData] = useState<DashboardAnalytics | null>(() =>
+    readSessionCache<DashboardAnalytics>(dashCacheKey)
+  );
+  const [cashFlow, setCashFlow] = useState<any>(() => readSessionCache<any>(cfCacheKey));
+  const [loading, setLoading] = useState<boolean>(
+    () => readSessionCache<DashboardAnalytics>(dashCacheKey) === null
+  );
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
 
   const loadDashboard = () => {
-    Promise.all([api.getDashboard(), api.getCashFlow()])
-      .then(([d, cf]) => {
+    api
+      .getDashboard()
+      .then((d) => {
         setData(d);
-        setCashFlow(cf);
+        writeSessionCache(dashCacheKey, d);
       })
+      .catch(() => {})
       .finally(() => setLoading(false));
+
+    api
+      .getCashFlow()
+      .then((cf) => {
+        setCashFlow(cf);
+        writeSessionCache(cfCacheKey, cf);
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+  }, [orgKey]);
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -59,8 +94,18 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  if (loading) {
-    return <div className="text-sm text-slate-500">Loading dashboard metrics...</div>;
+  if (loading && !data) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="h-8 w-56 bg-slate-200 rounded-lg" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 bg-white rounded-xl border border-slate-200 p-5" />
+          ))}
+        </div>
+        <div className="h-56 bg-white rounded-xl border border-slate-200 p-5" />
+      </div>
+    );
   }
 
   const maxSpend = Math.max(...(data?.spend_by_vendor.map((v) => v.total_spend_paise) || [1]), 1);

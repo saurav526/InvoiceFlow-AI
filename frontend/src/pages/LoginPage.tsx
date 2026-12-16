@@ -82,6 +82,14 @@ export const LoginPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import("../components/Layout");
+      void import("./DashboardPage");
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (!googleClientId) return;
     let cancelled = false;
     let timer: number | undefined;

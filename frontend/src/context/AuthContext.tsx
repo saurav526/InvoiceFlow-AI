@@ -16,29 +16,62 @@ interface AuthContextValue {
   logout: () => Promise<void>;
 }
 
+const USER_CACHE_KEY = "invoiceflow_user";
+
+function getCachedUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedUser(user: User | null): void {
+  try {
+    if (user) {
+      localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(USER_CACHE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [user, setUser] = useState<User | null>(() => (getToken() ? getCachedUser() : null));
+  const [loading, setLoading] = useState<boolean>(() => Boolean(getToken() && !getCachedUser()));
 
   useEffect(() => {
     const token = getToken();
     if (!token) {
+      setCachedUser(null);
       setLoading(false);
       return;
     }
     api
       .me()
-      .then((u) => setUser(u))
-      .catch(() => setToken(null))
+      .then((u) => {
+        setUser(u);
+        setCachedUser(u);
+      })
+      .catch(() => {
+        setToken(null);
+        setCachedUser(null);
+        setUser(null);
+      })
       .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.login(email, password);
     setToken(res.access_token);
-    setUser(res.user ?? (await api.me()));
+    const profile = res.user ?? (await api.me());
+    setCachedUser(profile);
+    setUser(profile);
   }, []);
 
   const signup = useCallback(
@@ -50,7 +83,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }) => {
       const res = await api.signup(payload);
       setToken(res.access_token);
-      setUser(res.user ?? (await api.me()));
+      const profile = res.user ?? (await api.me());
+      setCachedUser(profile);
+      setUser(profile);
     },
     []
   );
@@ -58,7 +93,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const googleLogin = useCallback(async (idToken: string) => {
     const res = await api.googleLogin(idToken);
     setToken(res.access_token);
-    setUser(res.user ?? (await api.me()));
+    const profile = res.user ?? (await api.me());
+    setCachedUser(profile);
+    setUser(profile);
   }, []);
 
   const logout = useCallback(async () => {
@@ -70,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Clear local session even if backend logout fails
     } finally {
       setToken(null);
+      setCachedUser(null);
       setUser(null);
     }
   }, []);

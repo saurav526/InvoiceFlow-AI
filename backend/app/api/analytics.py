@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
@@ -27,6 +27,20 @@ def get_dashboard_analytics(
     """Compute operational KPIs and vendor spend breakdown in integer paise."""
     invoices = (
         db.query(Invoice)
+        .options(
+            load_only(
+                Invoice.id,
+                Invoice.status,
+                Invoice.reviewed_by,
+                Invoice.validation_results,
+                Invoice.anomaly_score,
+                Invoice.itc_at_risk_paise,
+                Invoice.inr_total_paise,
+                Invoice.total_paise,
+                Invoice.vendor_name,
+                Invoice.net_payable_paise,
+            )
+        )
         .filter(Invoice.organization_id == current_user.organization_id)
         .all()
     )
